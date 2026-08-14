@@ -1,0 +1,50 @@
+"""Report generation: console table and CSV export."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+
+def generate_report(
+    pds: float,
+    breakdown: list[dict[str, Any]],
+    output_dir: str | Path = "output",
+) -> Path:
+    """
+    Print a ranked attribute breakdown and export results to CSV.
+
+    Maps to the base paper's reporting / interpretation step for the viva:
+    shows how each attribute type contributes to the overall PDS.
+
+    Returns:
+        Path to the written CSV file.
+    """
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    if breakdown:
+        df = pd.DataFrame(breakdown)
+        display_cols = ["attribute", "sensitivity", "visibility", "contribution"]
+        table = df[display_cols].sort_values("contribution", ascending=False)
+    else:
+        table = pd.DataFrame(
+            columns=["attribute", "sensitivity", "visibility", "contribution"]
+        )
+
+    print("\n=== Personal Data Exposure Breakdown ===")
+    if table.empty:
+        print("No attributes detected in the export.")
+    else:
+        print(table.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+
+    print(f"\nOverall PDS: {pds:.4f}")
+
+    csv_path = output_dir / "pds_breakdown.csv"
+    export_df = table if not table.empty else pd.DataFrame(columns=table.columns)
+    export_df.to_csv(csv_path, index=False)
+    print(f"\nCSV exported to: {csv_path}")
+
+    return csv_path

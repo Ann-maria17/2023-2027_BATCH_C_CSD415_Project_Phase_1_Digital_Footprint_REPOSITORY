@@ -1,0 +1,75 @@
+"""CLI entry point for the Over-Sharing Risk Scorer."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from digital_footprint import (
+    compute_pds,
+    extract_attributes,
+    generate_report,
+    parse_export,
+)
+from digital_footprint.ingestion import discover_whitelisted_files
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Digital Footprint / Over-Sharing Risk Scorer "
+            "(milestone 1 — caption text only)"
+        )
+    )
+    parser.add_argument(
+        "--export-dir",
+        required=True,
+        type=Path,
+        help="Path to Instagram 'Download Your Information' export folder",
+    )
+    parser.add_argument(
+        "--public",
+        dest="is_public",
+        action="store_true",
+        default=True,
+        help="Account/posts treated as public (accessibility=5) [default]",
+    )
+    parser.add_argument(
+        "--private",
+        dest="is_public",
+        action="store_false",
+        help="Account/posts treated as private (accessibility=2)",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("output"),
+        help="Directory for CSV export (default: output/)",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    is_public = args.is_public
+
+    print(f"Export directory: {args.export_dir}")
+    print("Whitelisted files discovered:")
+    for relative_path, resolved in discover_whitelisted_files(args.export_dir).items():
+        status = str(resolved) if resolved else "(not present)"
+        print(f"  - {relative_path}: {status}")
+
+    posts = parse_export(args.export_dir)
+    print(f"\nParsed {len(posts)} post record(s) from whitelisted HTML sources")
+
+    instances = extract_attributes(posts)
+    print(f"Extracted {len(instances)} attribute instance(s)")
+
+    pds, breakdown = compute_pds(instances, is_public=is_public)
+    generate_report(pds, breakdown, output_dir=args.output_dir)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
