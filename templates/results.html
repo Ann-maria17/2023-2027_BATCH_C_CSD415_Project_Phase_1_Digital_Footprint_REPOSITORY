@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Exposure score{% endblock %}
+{% block content %}
+  {#
+    Risk bands on overall PDS (mean of sensitivity × visibility):
+      low      PDS < 1.00
+      moderate 1.00 <= PDS < 2.00
+      high     PDS >= 2.00
+  #}
+  {% set pds_value = pds|float %}
+  {% if pds_value < 1.0 %}
+    {% set band = "Low" %}
+    {% set band_key = "low" %}
+    {% set reading = "The captions in this export expose relatively little scored personal data." %}
+  {% elif pds_value < 2.0 %}
+    {% set band = "Moderate" %}
+    {% set band_key = "moderate" %}
+    {% set reading = "The captions in this export expose a noticeable amount of scored personal data." %}
+  {% else %}
+    {% set band = "High" %}
+    {% set band_key = "high" %}
+    {% set reading = "The captions in this export expose a large amount of scored personal data." %}
+  {% endif %}
+
+  {% set rows = breakdown|sort(attribute="contribution", reverse=true) %}
+  {% set max_c = rows[0].contribution if rows else 0 %}
+
+  {% set labels = {
+    "contact": "Contact details",
+    "email": "Email address",
+    "phone": "Phone number",
+    "address": "Address / location tag",
+    "gpe_loc": "Named place",
+    "person": "Person name",
+    "relationship": "Relationship status",
+    "religious": "Religious affiliation",
+    "political": "Political affiliation",
+    "workplace": "Workplace"
+  } %}
+
+  {% set advice = {
+    "contact": "You published contact details in a caption. Take them down; they are among the easiest fields to harvest.",
+    "email": "You put an email address in a caption. Edit or archive those posts. Changing the caption later does not remove copies that were already taken.",
+    "phone": "You published a phone number in a caption. Remove it from that post and from any older captions that repeat it.",
+    "address": "A location tag or address appeared on a post. Strip tags you do not want tied to you, especially home or routine places.",
+    "gpe_loc": "Captions name specific places, which makes movement and home area easier to infer. Drop or generalize those names on posts that are still public.",
+    "person": "You named other people in captions. That exposes their identity alongside yours. Remove names where they did not agree to be identified.",
+    "relationship": "Relationship language in your captions is easy to score and easy to misuse. Rewrite or delete posts that state your status or name a partner.",
+    "religious": "Religious affiliation showed up in caption text. If that is not something you intend to broadcast, edit those posts.",
+    "political": "Political affiliation or voting language is in your captions. Treat that as public record until you remove it.",
+    "workplace": "Your employer or workplace is stated in a caption. Remove or generalize it if that link was not intentional."
+  } %}
+
+  <section class="score-hero" aria-labelledby="pds-label">
+    <h1 id="pds-label" class="score-kicker">Personal data score</h1>
+    <p class="pds" data-band="{{ band_key }}">{{ "%.2f"|format(pds_value) }}</p>
+    <p class="pds-band">
+      <strong>{{ band }} exposure.</strong> {{ reading }}
+    </p>
+    <p class="pds-note">
+      Account treated as {{ "public" if is_public else "private" }}
+      (accessibility {{ 5 if is_public else 2 }} of 5).
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="breakdown-heading">
+    <h2 id="breakdown-heading">Attribute breakdown</h2>
+    <p class="section-lead">
+      Sorted by contribution. Heavier rows are doing more of the score.
+    </p>
+    {% if rows %}
+      <div class="table-wrap">
+        <table class="breakdown">
+          <thead>
+            <tr>
+              <th scope="col">Attribute</th>
+              <th scope="col" class="num">Sensitivity</th>
+              <th scope="col" class="num">Visibility</th>
+              <th scope="col" class="num">Contribution</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              {% set share = (row.contribution / max_c) if max_c else 0 %}
+              {% if share >= 0.7 %}
+                {% set weight = "major" %}
+              {% elif share >= 0.4 %}
+                {% set weight = "mid" %}
+              {% else %}
+                {% set weight = "minor" %}
+              {% endif %}
+              <tr class="row-{{ weight }}">
+                <th scope="row">{{ labels.get(row.attribute, row.attribute) }}</th>
+                <td class="num">{{ "%.3f"|format(row.sensitivity) }}</td>
+                <td class="num">{{ "%.3f"|format(row.visibility) }}</td>
+                <td class="num">{{ "%.3f"|format(row.contribution) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p>No scored attributes were found in the caption text this version reads.</p>
+    {% endif %}
+  </section>
+
+  <section class="section" aria-labelledby="mitigation-heading">
+    <h2 id="mitigation-heading">What you can do</h2>
+    {% if rows %}
+      <ul class="mitigations">
+        {% for row in rows %}
+          <li class="mitigation">
+            <p class="mitigation__meta">
+              {{ labels.get(row.attribute, row.attribute) }}
+              · contribution {{ "%.3f"|format(row.contribution) }}
+            </p>
+            <p class="mitigation__advice">
+              {{ advice.get(row.attribute, "Review the posts that produced this attribute and remove what you did not mean to leave public.") }}
+            </p>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>
+        Nothing in this export triggered a scored attribute, so there is no
+        attribute-specific action list.
+      </p>
+    {% endif %}
+  </section>
+
+  <p class="again">
+    <a href="/">Score another export</a>
+  </p>
+{% endblock %}
