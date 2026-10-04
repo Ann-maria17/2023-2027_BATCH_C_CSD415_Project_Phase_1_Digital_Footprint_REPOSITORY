@@ -1,24 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Exposure score{% endblock %}
 {% block content %}
-  {#
-    Risk bands on overall PDS (mean of sensitivity × visibility):
-      low      PDS < 1.00
-      moderate 1.00 <= PDS < 2.00
-      high     PDS >= 2.00
-  #}
-  {% set pds_value = pds|float %}
-  {% if pds_value < 1.0 %}
-    {% set band = "Low" %}
-    {% set band_key = "low" %}
+  {% if band == "low" %}
+    {% set band_label = "Low" %}
     {% set reading = "The captions in this export expose relatively little scored personal data." %}
-  {% elif pds_value < 2.0 %}
-    {% set band = "Moderate" %}
-    {% set band_key = "moderate" %}
+  {% elif band == "moderate" %}
+    {% set band_label = "Moderate" %}
     {% set reading = "The captions in this export expose a noticeable amount of scored personal data." %}
   {% else %}
-    {% set band = "High" %}
-    {% set band_key = "high" %}
+    {% set band_label = "High" %}
     {% set reading = "The captions in this export expose a large amount of scored personal data." %}
   {% endif %}
 
@@ -26,7 +16,6 @@
   {% set max_c = rows[0].contribution if rows else 0 %}
 
   {% set labels = {
-    "contact": "Contact details",
     "email": "Email address",
     "phone": "Phone number",
     "address": "Address / location tag",
@@ -39,7 +28,6 @@
   } %}
 
   {% set advice = {
-    "contact": "You published contact details in a caption. Take them down; they are among the easiest fields to harvest.",
     "email": "You put an email address in a caption. Edit or archive those posts. Changing the caption later does not remove copies that were already taken.",
     "phone": "You published a phone number in a caption. Remove it from that post and from any older captions that repeat it.",
     "address": "A location tag or address appeared on a post. Strip tags you do not want tied to you, especially home or routine places.",
@@ -53,13 +41,14 @@
 
   <section class="score-hero" aria-labelledby="pds-label">
     <h1 id="pds-label" class="score-kicker">Personal data score</h1>
-    <p class="pds" data-band="{{ band_key }}">{{ "%.2f"|format(pds_value) }}</p>
+    <p class="pds" data-band="{{ band }}">{{ "%.2f"|format(normalised) }}</p>
     <p class="pds-band">
-      <strong>{{ band }} exposure.</strong> {{ reading }}
+      <strong>{{ band_label }} exposure.</strong> {{ reading }}
     </p>
     <p class="pds-note">
       Account treated as {{ "public" if is_public else "private" }}
-      (accessibility {{ 5 if is_public else 2 }} of 5).
+      (accessibility {{ 4 if is_public else 2 }} of 4).
+      Paper-formula PDS: {{ "%.2f"|format(pds) }} (0-8 visibility scale).
     </p>
   </section>
 
@@ -75,7 +64,8 @@
             <tr>
               <th scope="col">Attribute</th>
               <th scope="col" class="num">Sensitivity</th>
-              <th scope="col" class="num">Visibility</th>
+              <th scope="col" class="num">Visibility (0-8)</th>
+              <th scope="col" class="num">Sources</th>
               <th scope="col" class="num">Contribution</th>
             </tr>
           </thead>
@@ -92,7 +82,8 @@
               <tr class="row-{{ weight }}">
                 <th scope="row">{{ labels.get(row.attribute, row.attribute) }}</th>
                 <td class="num">{{ "%.3f"|format(row.sensitivity) }}</td>
-                <td class="num">{{ "%.3f"|format(row.visibility) }}</td>
+                <td class="num">{{ "%.2f"|format(row.visibility) }}</td>
+                <td class="num">{{ row.source_count }}</td>
                 <td class="num">{{ "%.3f"|format(row.contribution) }}</td>
               </tr>
             {% endfor %}

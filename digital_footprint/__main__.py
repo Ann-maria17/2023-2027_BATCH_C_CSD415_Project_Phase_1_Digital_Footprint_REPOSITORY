@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from pathlib import Path
 
 from digital_footprint import (
@@ -13,6 +14,7 @@ from digital_footprint import (
     parse_export,
 )
 from digital_footprint.ingestion import discover_whitelisted_files
+from digital_footprint.scoring import normalise_pds, risk_band
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -65,9 +67,17 @@ def main(argv: list[str] | None = None) -> int:
 
     instances = extract_attributes(posts)
     print(f"Extracted {len(instances)} attribute instance(s)")
+    source_counts = Counter(instance["source"] for instance in instances)
+    print("Attribute instances per source:")
+    for source, count in source_counts.items():
+        print(f"  - {source}: {count}")
 
     pds, breakdown = compute_pds(instances, is_public=is_public)
-    generate_report(pds, breakdown, output_dir=args.output_dir)
+    normalised = normalise_pds(breakdown)
+    band = risk_band(normalised)
+    generate_report(
+        pds, breakdown, normalised, band, output_dir=args.output_dir
+    )
     return 0
 
 

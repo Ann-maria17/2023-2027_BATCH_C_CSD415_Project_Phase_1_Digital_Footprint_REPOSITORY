@@ -9,7 +9,11 @@ from typing import Any
 
 from bs4 import BeautifulSoup, Tag
 
-from digital_footprint.config import POST_SOURCE_PATHS, WHITELISTED_EXPORT_FILES
+from digital_footprint.config import (
+    POST_SOURCE_PATHS,
+    SOURCE_BY_PATH,
+    WHITELISTED_EXPORT_FILES,
+)
 
 # Required primary post source (HTML equivalent of posts_1.json).
 POSTS_RELATIVE_PATH = "your_instagram_activity/media/other_content.html"
@@ -194,16 +198,18 @@ def _normalize_post_record(
     timestamp: Any,
     caption_text: str,
     location_tag: str | None,
+    source: str,
 ) -> dict[str, Any]:
     return {
         "post_id": post_id,
         "timestamp": timestamp,
         "caption_text": caption_text,
         "location_tag": location_tag,
+        "source": source,
     }
 
 
-def _parse_post_blocks(html_path: Path) -> list[dict[str, Any]]:
+def _parse_post_blocks(html_path: Path, source: str) -> list[dict[str, Any]]:
     """
     Parse one whitelisted Instagram HTML export file into normalized post records.
 
@@ -241,15 +247,16 @@ def _parse_post_blocks(html_path: Path) -> list[dict[str, Any]]:
                 timestamp=timestamp,
                 caption_text=caption_text,
                 location_tag=location_tag,
+                source=source,
             )
         )
 
     return records
 
 
-def parse_html_file(html_path: Path) -> list[dict[str, Any]]:
+def parse_html_file(html_path: Path, source: str) -> list[dict[str, Any]]:
     """Parse a single whitelisted HTML export file into normalized post records."""
-    return _parse_post_blocks(html_path)
+    return _parse_post_blocks(html_path, source)
 
 
 def parse_export(export_dir: str | Path) -> list[dict[str, Any]]:
@@ -265,7 +272,7 @@ def parse_export(export_dir: str | Path) -> list[dict[str, Any]]:
     whitelisted files (personal information) are acknowledged but not parsed yet.
 
     Returns:
-        List of dicts: {post_id, timestamp, caption_text, location_tag}.
+        List of dicts: {post_id, timestamp, caption_text, location_tag, source}.
     """
     export_dir = Path(export_dir)
     if not export_dir.is_dir():
@@ -283,6 +290,8 @@ def parse_export(export_dir: str | Path) -> list[dict[str, Any]]:
     for relative_path in POST_SOURCE_PATHS:
         resolved = discovered.get(relative_path)
         if resolved is not None:
-            records.extend(parse_html_file(resolved))
+            records.extend(
+                parse_html_file(resolved, SOURCE_BY_PATH[relative_path])
+            )
 
     return records

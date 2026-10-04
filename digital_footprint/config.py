@@ -2,7 +2,6 @@
 
 # Sensitivity weights from the base paper, Table 2.
 SENSITIVITY_WEIGHTS = {
-    "contact": 0.6,
     "email": 0.183,
     "phone": 0.6,
     "address": 0.85,
@@ -14,11 +13,18 @@ SENSITIVITY_WEIGHTS = {
     "workplace": 0.45,
 }
 
+ATTRIBUTE_TYPES = tuple(SENSITIVITY_WEIGHTS)
+MAX_VISIBILITY = 8.0
+# Normalised score < 0.10 low, < 0.30 moderate, else high. Chosen by scoring reference scenarios
+# (see tests/test_bands.py); not validated against real users.
+RISK_BANDS = (0.10, 0.30)
+
 # Keyword lists for simple caption classifiers (case-insensitive phrase matching).
 KEYWORD_LISTS = {
     "relationship": [
         "married",
-        "single",
+        "i'm single",
+        "im single",
         "engaged",
         "in a relationship",
         "girlfriend",
@@ -96,12 +102,95 @@ POST_SOURCE_PATHS = (
     "your_instagram_activity/comments/post_comments_1.html",
 )
 
-# Visibility sub-score tuning (milestone 1 defaults).
-ACCESSIBILITY_PUBLIC = 5
-ACCESSIBILITY_PRIVATE = 2
-DIFFICULTY_CAPTION_TEXT = 1.0
-VISIBILITY_BLEND_WEIGHTS = {
-    "accessibility": 0.4,
-    "difficulty": 0.2,
-    "reliability": 0.4,
+# Maps each parsed HTML path to a named export source.
+# profile_info is whitelisted but not parsed yet.
+SOURCE_BY_PATH = {
+    "your_instagram_activity/media/other_content.html": "posts",
+    "your_instagram_activity/media/profile_photos.html": "profile_photos",
+    "your_instagram_activity/media/stories.html": "stories",
+    "your_instagram_activity/comments/post_comments_1.html": "comments",
 }
+ALL_SOURCES = ("posts", "profile_photos", "stories", "comments", "profile_info")
+
+# Visibility sub-score tuning (milestone 1 defaults).
+# Paper scale: 1 = only the owner, 2 = friends, 3 = friends of friends, 4 = public.
+ACCESSIBILITY_PUBLIC = 4
+ACCESSIBILITY_PRIVATE = 2
+# Optional per-source override. Empty by default, so every source uses the
+# account-level public/private value. Example: {"stories": 2}
+SOURCE_ACCESSIBILITY_OVERRIDES: dict[str, int] = {}
+DIFFICULTY_CAPTION_TEXT = 1.0
+
+# Generalized bell MFs: f(x) = 1 / (1 + |(x - c)/a| ** (2*b)), params (a, b, c).
+# Table 3 prints c = 11.4 for Visibility "Medium", which is outside the [0,8] domain.
+# 4.11 is assumed (Table 8 outputs cluster at 4.11). TODO: confirm with guide.
+MEDIUM_VIS_C = 4.11
+
+FUZZY_MF = {
+    "accessibility": {
+        "range": (0, 4),
+        "sets": {
+            "VL": (1.171, 11.8, 0),
+            "L": (0.449, 7.73, 1.85),
+            "M": (0.367, 5.439, 2.67),
+            "H": (0.667, 14.28, 4),
+        },
+    },
+    "difficulty": {
+        "range": (0, 3),
+        "sets": {
+            "L": (1.16, 14.48, 0),
+            "M": (0.492, 6.67, 1.81),
+            "H": (0.5, 8.56, 3),
+        },
+    },
+    "reliability": {
+        "range": (0, 1),
+        "sets": {
+            "VL": (0.172, 18.1, 0.25),
+            "L": (0.136, 19.2, 0.567),
+            "M": (0.086, 13.2, 0.798),
+            "H": (0.02, 12.3, 0.919),
+            "VH": (0.132, 32, 1.08),
+        },
+    },
+    "visibility": {
+        "range": (0, 8),
+        "sets": {
+            "VL": (1, 11.2, 0.799),
+            "L": (0.628, 7.59, 2.64),
+            "M": (0.792, 23.6, MEDIUM_VIS_C),
+            "H": (0.688, 12.3, 5.69),
+            "VH": (1, 11.1, 7.608),
+        },
+    },
+}
+
+# Table 4: (accessibility, difficulty, reliability, visibility); None = X (any state)
+FUZZY_RULES = [
+    (None, None, "VH", "VH"),  # 1
+    ("L", "L", "VL", "VL"),  # 2
+    ("L", "M", "VL", "VL"),  # 3
+    ("L", "H", "VL", "L"),  # 4
+    ("VL", None, "VL", "VL"),  # 5
+    ("VL", "L", "M", "L"),  # 6
+    ("VL", "M", "M", "M"),  # 7
+    ("VL", "H", "M", "M"),  # 8
+    ("VL", None, "L", "VL"),  # 9
+    ("VL", None, "H", "M"),  # 10
+    ("L", None, "L", "L"),  # 11
+    ("L", None, "M", "M"),  # 12
+    ("L", None, "H", "M"),  # 13
+    ("M", None, "VL", "L"),  # 14
+    ("M", None, "L", "M"),  # 15
+    ("M", "L", "M", "M"),  # 16
+    ("M", "L", "H", "H"),  # 17
+    ("M", "M", "H", "H"),  # 18
+    ("M", "H", "H", "VH"),  # 19
+    ("H", None, "VL", "L"),  # 20
+    ("H", "L", "L", "L"),  # 21
+    ("H", "M", "L", "L"),  # 22
+    ("H", "H", "L", "M"),  # 23
+    ("H", None, "M", "M"),  # 24
+    ("H", None, "H", "H"),  # 25
+]
