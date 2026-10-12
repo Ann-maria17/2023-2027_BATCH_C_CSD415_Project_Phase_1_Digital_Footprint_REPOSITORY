@@ -1,4 +1,4 @@
-# Digital Footprint Analysis
+# Digital Footprint: A Privacy Disclosure Scoring System
 
 A Python-based project that analyzes selected information from an
 Instagram data export to identify potential privacy disclosures.
