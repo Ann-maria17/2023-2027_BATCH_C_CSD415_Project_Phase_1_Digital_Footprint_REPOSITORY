@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Digital Exposure Scoring{% endblock %}
+{% block hero %}
+  <p class="lead">See what your Instagram posts reveal about you.</p>
+{% endblock %}
+{% block intro %}
+  <p class="intro">
+    Upload an Instagram “Download Your Information” zip. This tool reads
+    caption text from the export and scores how much personal information
+    that history makes easy to find.
+  </p>
+{% endblock %}
+{% block content %}
+  {% if error %}
+    <p class="error" role="alert">{{ error }}</p>
+  {% endif %}
+
+  <form
+    id="score-form"
+    class="score-form"
+    action="/score"
+    method="post"
+    enctype="multipart/form-data"
+  >
+    <div class="dropzone" id="dropzone" data-state="idle">
+      <div class="dropzone__target">
+        <input
+          id="export-file"
+          class="dropzone__input"
+          type="file"
+          name="export_zip"
+          accept=".zip,application/zip"
+          required
+        />
+        <div class="dropzone__idle">
+          <p class="dropzone__title">Drag a .zip here or click to browse</p>
+          <p class="dropzone__hint">Instagram HTML export only. One file.</p>
+        </div>
+        <div class="dropzone__selected" hidden>
+          <p class="dropzone__file" id="selected-name"></p>
+        </div>
+        <div class="dropzone__processing" hidden>
+          <p class="dropzone__progress" id="progress-text" aria-live="polite">
+            Reading your export…
+          </p>
+        </div>
+      </div>
+      <p class="dropzone__actions" id="selected-actions" hidden>
+        <button type="button" class="text-button" id="remove-file">
+          Remove file
+        </button>
+        <span class="dropzone__or">Click the zip name above to replace it.</span>
+      </p>
+    </div>
+
+    <p class="trust">
+      The zip is processed once in memory to compute this score. It is not
+      stored, and it is discarded when the response is sent.
+    </p>
+
+    <fieldset class="visibility">
+      <legend>Account visibility</legend>
+      <p class="visibility__explain">
+        This sets how accessible your content is treated: public = 4 of 4,
+        private = 2 of 4. It has the most effect on details that appear in
+        several parts of your export.
+      </p>
+      <div class="visibility__choices">
+        <label class="choice">
+          <input type="radio" name="visibility" value="public" checked />
+          Public
+        </label>
+        <label class="choice">
+          <input type="radio" name="visibility" value="private" />
+          Private
+        </label>
+      </div>
+    </fieldset>
+
+    <button type="submit" class="submit" id="submit-btn">Score this export</button>
+  </form>
+{% endblock %}
+
+{% block scripts %}
+  <script>
+    (function () {
+      var form = document.getElementById("score-form");
+      var input = document.getElementById("export-file");
+      var zone = document.getElementById("dropzone");
+      var nameEl = document.getElementById("selected-name");
+      var removeBtn = document.getElementById("remove-file");
+      var idle = zone.querySelector(".dropzone__idle");
+      var selected = zone.querySelector(".dropzone__selected");
+      var actions = document.getElementById("selected-actions");
+      var processing = zone.querySelector(".dropzone__processing");
+      var progress = document.getElementById("progress-text");
+      var submitBtn = document.getElementById("submit-btn");
+      var messages = [
+        "Reading your export…",
+        "Extracting attributes…",
+        "Scoring attributes…",
+      ];
+      var timer = null;
+
+      function setState(state) {
+        zone.dataset.state = state;
+        idle.hidden = state !== "idle";
+        selected.hidden = state !== "selected";
+        actions.hidden = state !== "selected";
+        processing.hidden = state !== "processing";
+      }
+
+      function showFile() {
+        if (input.files && input.files[0]) {
+          nameEl.textContent = input.files[0].name;
+          setState("selected");
+        } else {
+          nameEl.textContent = "";
+          setState("idle");
+        }
+      }
+
+      input.addEventListener("change", showFile);
+
+      zone.addEventListener("dragenter", function (event) {
+        event.preventDefault();
+        if (zone.dataset.state !== "processing") {
+          zone.classList.add("is-dragover");
+        }
+      });
+      zone.addEventListener("dragover", function (event) {
+        event.preventDefault();
+      });
+      zone.addEventListener("dragleave", function (event) {
+        if (!zone.contains(event.relatedTarget)) {
+          zone.classList.remove("is-dragover");
+        }
+      });
+      zone.addEventListener("drop", function () {
+        zone.classList.remove("is-dragover");
+      });
+
+      removeBtn.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        input.value = "";
+        showFile();
+        input.focus();
+      });
+
+      form.addEventListener("submit", function () {
+        if (!input.files || !input.files[0]) {
+          return;
+        }
+        setState("processing");
+        submitBtn.disabled = true;
+        var i = 0;
+        progress.textContent = messages[0];
+        timer = window.setInterval(function () {
+          i = Math.min(i + 1, messages.length - 1);
+          progress.textContent = messages[i];
+          if (i === messages.length - 1 && timer) {
+            window.clearInterval(timer);
+            timer = null;
+          }
+        }, 1200);
+      });
+    })();
+  </script>
+{% endblock %}
