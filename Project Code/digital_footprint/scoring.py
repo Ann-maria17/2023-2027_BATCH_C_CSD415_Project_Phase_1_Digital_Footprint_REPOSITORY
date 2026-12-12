@@ -10,6 +10,8 @@ from digital_footprint.config import (
     ACCESSIBILITY_PRIVATE,
     ACCESSIBILITY_PUBLIC,
     ATTRIBUTE_TYPES,
+    AUDIENCE_ACCESSIBILITY,
+    DIFFICULTY_BY_MODALITY,
     DIFFICULTY_CAPTION_TEXT,
     MAX_VISIBILITY,
     RISK_BANDS,
@@ -17,6 +19,7 @@ from digital_footprint.config import (
     SOURCE_ACCESSIBILITY_OVERRIDES,
 )
 from digital_footprint.fuzzy import fuzzy_visibility
+from digital_footprint.schema import normalise_instance
 
 
 def reliability_from_sources(source_count: int) -> float:
@@ -44,6 +47,27 @@ def source_accessibility(source: str, is_public: bool) -> int:
     return ACCESSIBILITY_PUBLIC if is_public else ACCESSIBILITY_PRIVATE
 
 
+def instance_accessibility(instance: dict[str, Any], is_public: bool) -> int:
+    """Return the 1–4 accessibility value for one attribute instance."""
+    audience = instance.get("audience")
+    if audience in AUDIENCE_ACCESSIBILITY:
+        return AUDIENCE_ACCESSIBILITY[audience]
+    return source_accessibility(instance["source"], is_public)
+
+
+def instance_difficulty(instance: dict[str, Any]) -> float:
+    """Return extraction difficulty for one instance from its modality."""
+    modality = instance.get("modality", "caption")
+    try:
+        return DIFFICULTY_BY_MODALITY[modality]
+    except KeyError as exc:
+        known = ", ".join(sorted(DIFFICULTY_BY_MODALITY))
+        raise KeyError(
+            f"No difficulty configured for modality {modality!r}. "
+            f"Known modalities: {known}"
+        ) from exc
+
+
 def all_owner_only(sources: set[str], is_public: bool) -> bool:
     """Return True if every listed source has owner-only accessibility (1)."""
     if not sources:
@@ -51,6 +75,27 @@ def all_owner_only(sources: set[str], is_public: bool) -> bool:
     return all(
         source_accessibility(source, is_public) == 1 for source in sources
     )
+
+
+def _average_accessibility_values(values: list[float]) -> float:
+    """
+    Average accessibility values (paper Algorithm 1, 1–4 scale).
+
+    1 = only the owner, 2 = friends, 3 = friends of friends, 4 = public.
+    """
+    if not values:
+        return 1.0
+
+    working = list(values)
+
+    # Algorithm 1: if one source is public (4) and another is owner-only (1),
+    # the span is 3 and the conflicting value is dropped before averaging.
+    # TODO: verify against Algorithm 1 in the paper which value is dropped.
+    if max(working) - min(working) == 3:
+        min_value = min(working)
+        working = [value for value in working if value != min_value]
+
+    return sum(working) / len(working)
 
 
 def compute_accessibility(sources: set[str], is_public: bool) -> float:
@@ -63,15 +108,7 @@ def compute_accessibility(sources: set[str], is_public: bool) -> float:
         return 1.0
 
     values = [source_accessibility(source, is_public) for source in sources]
-
-    # Algorithm 1: if one source is public (4) and another is owner-only (1),
-    # the span is 3 and the conflicting value is dropped before averaging.
-    # TODO: verify against Algorithm 1 in the paper which value is dropped.
-    if max(values) - min(values) == 3:
-        min_value = min(values)
-        values = [value for value in values if value != min_value]
-
-    return sum(values) / len(values)
+    return _average_accessibility_values(values)
 
 
 def score_visibility(
@@ -79,6 +116,7 @@ def score_visibility(
     accessibility: float,
     sources: set[str],
     is_public: bool,
+    difficulty: float = DIFFICULTY_CAPTION_TEXT,
 ) -> dict[str, float]:
     """
     Compute visibility sub-scores and the Mamdani visibility score.
@@ -87,11 +125,10 @@ def score_visibility(
 
     Sub-scores:
         - accessibility: per-source 1–4 values, averaged (see compute_accessibility)
-        - difficulty: fixed low value for caption text extraction
+        - difficulty: extraction difficulty (caption text by default)
         - reliability: sigmoid of distinct source count (0–1)
         - visibility: fuzzy inference over those three inputs
     """
-    difficulty = DIFFICULTY_CAPTION_TEXT
     if all_owner_only(sources, is_public):
         return {
             "accessibility": accessibility,
@@ -109,6 +146,54 @@ def score_visibility(
         "reliability": reliability,
         "visibility": visibility,
     }
+
+
+def _timestamp_sort_key(timestamp: Any) -> tuple[bool, str]:
+    if timestamp is None:
+        return (True, "")
+    return (False, str(timestamp))
+
+
+def _evidence_item(
+    instance: dict[str, Any],
+    accessibility: int,
+) -> dict[str, Any]:
+    return {
+        "post_id": instance["source_post_id"],
+        "evidence_text": instance["evidence_text"],
+        "source": instance["source"],
+        "modality": instance["modality"],
+        "confidence": instance["confidence"],
+        "timestamp": instance["timestamp"],
+        "accessibility": accessibility,
+    }
+
+
+def _deduped_evidence(
+    type_instances: list[dict[str, Any]],
+    accessibility_by_instance_id: list[int],
+) -> list[dict[str, Any]]:
+    items = [
+        _evidence_item(instance, accessibility)
+        for instance, accessibility in zip(
+            type_instances, accessibility_by_instance_id
+        )
+    ]
+    items.sort(
+        key=lambda item: (
+            -float(item["confidence"]),
+            _timestamp_sort_key(item["timestamp"]),
+        )
+    )
+    seen: set[tuple[str, str, str]] = set()
+    unique: list[dict[str, Any]] = []
+    for item in items:
+        key = (item["post_id"], item["evidence_text"], item["modality"])
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return unique
 
 
 def compute_pds(
@@ -130,31 +215,56 @@ def compute_pds(
         source_count, sources, accessibility, reliability, and other
         sub-score details.
     """
-    posts_by_type: dict[str, set[str]] = defaultdict(set)
-    sources_by_type: dict[str, set[str]] = defaultdict(set)
+    instances_by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for instance in instances:
-        attribute_type = instance["attribute_type"]
-        posts_by_type[attribute_type].add(instance["source_post_id"])
-        sources_by_type[attribute_type].add(instance["source"])
+        normalised = normalise_instance(instance)
+        instances_by_type[normalised["attribute_type"]].append(normalised)
 
-    if not posts_by_type:
+    if not instances_by_type:
         return 0.0, []
 
     breakdown: list[dict[str, Any]] = []
     total_contribution = 0.0
 
-    for attribute_type in sorted(posts_by_type):
-        post_count = len(posts_by_type[attribute_type])
-        sources = sources_by_type[attribute_type]
+    for attribute_type in sorted(instances_by_type):
+        type_instances = instances_by_type[attribute_type]
+        posts = {instance["source_post_id"] for instance in type_instances}
+        sources = {instance["source"] for instance in type_instances}
+        post_count = len(posts)
         source_count = len(sources)
         sensitivity = score_sensitivity(attribute_type)
-        accessibility = compute_accessibility(sources, is_public=is_public)
+
+        instance_access: list[int] = [
+            instance_accessibility(instance, is_public)
+            for instance in type_instances
+        ]
+        # All instances of one source currently share one value; if they ever
+        # differ within a source, use the max.
+        accessibility_by_source: dict[str, int] = {}
+        for instance, access in zip(type_instances, instance_access):
+            source = instance["source"]
+            previous = accessibility_by_source.get(source)
+            if previous is None or access > previous:
+                accessibility_by_source[source] = access
+        accessibility = _average_accessibility_values(
+            list(accessibility_by_source.values())
+        )
+
+        difficulty = min(
+            instance_difficulty(instance) for instance in type_instances
+        )
         visibility_details = score_visibility(
-            source_count, accessibility, sources, is_public
+            source_count,
+            accessibility,
+            sources,
+            is_public,
+            difficulty=difficulty,
         )
         visibility = visibility_details["visibility"]
         contribution = sensitivity * visibility
         total_contribution += contribution
+
+        evidence = _deduped_evidence(type_instances, instance_access)
 
         breakdown.append(
             {
@@ -168,11 +278,73 @@ def compute_pds(
                 "accessibility": accessibility,
                 "reliability": visibility_details["reliability"],
                 **visibility_details,
+                "evidence": evidence,
+                "posts": sorted(posts),
             }
         )
 
     pds = total_contribution / len(ATTRIBUTE_TYPES)
     return pds, breakdown
+
+
+def compute_post_breakdown(
+    instances: list[dict[str, Any]],
+    breakdown: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    Attribute each attribute-type contribution equally across its distinct posts.
+
+    Attribution is an equal split, so the sum over posts equals the sum of
+    attribute contributions; it is for explanation, not a second score.
+    """
+    if not instances:
+        return []
+
+    post_meta: dict[str, dict[str, Any]] = {}
+    for instance in instances:
+        normalised = normalise_instance(instance)
+        post_id = normalised["source_post_id"]
+        if post_id not in post_meta:
+            post_meta[post_id] = {
+                "source": normalised["source"],
+                "timestamp": normalised["timestamp"],
+            }
+
+    attributed: dict[str, float] = defaultdict(float)
+    attributes_by_post: dict[str, set[str]] = defaultdict(set)
+    evidence_by_post: dict[str, list[dict[str, Any]]] = defaultdict(list)
+
+    for row in breakdown:
+        posts = row.get("posts") or []
+        post_count = len(posts)
+        if post_count == 0:
+            continue
+        share = row["contribution"] / post_count
+        attribute = row["attribute"]
+        for post_id in posts:
+            attributed[post_id] += share
+            attributes_by_post[post_id].add(attribute)
+        for item in row.get("evidence", []):
+            evidence_by_post[item["post_id"]].append(item)
+
+    rows: list[dict[str, Any]] = []
+    for post_id, contribution in attributed.items():
+        meta = post_meta.get(post_id, {"source": "unknown", "timestamp": None})
+        rows.append(
+            {
+                "post_id": post_id,
+                "source": meta["source"],
+                "timestamp": meta["timestamp"],
+                "attributes": sorted(attributes_by_post[post_id]),
+                "evidence": evidence_by_post[post_id],
+                "attributed_contribution": contribution,
+            }
+        )
+
+    rows.sort(
+        key=lambda row: (-row["attributed_contribution"], row["post_id"])
+    )
+    return rows
 
 
 def normalise_pds(breakdown: list[dict[str, Any]]) -> float:

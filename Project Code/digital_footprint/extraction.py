@@ -43,6 +43,10 @@ def _make_record(
     source_post_id: str,
     timestamp: Any,
     source: str,
+    *,
+    modality: str = "caption",
+    confidence: float = 1.0,
+    audience: str | None = None,
 ) -> dict[str, Any]:
     return {
         "attribute_type": attribute_type,
@@ -50,6 +54,9 @@ def _make_record(
         "source_post_id": source_post_id,
         "timestamp": timestamp,
         "source": source,
+        "modality": modality,
+        "confidence": confidence,
+        "audience": audience,
     }
 
 
@@ -124,7 +131,8 @@ def extract_attributes(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     location tags from export metadata as address evidence.
 
     Each finding is stored as:
-        {attribute_type, evidence_text, source_post_id, timestamp, source}.
+        {attribute_type, evidence_text, source_post_id, timestamp, source,
+         modality, confidence, audience}.
     """
     nlp = _get_nlp()
     instances: list[dict[str, Any]] = []
@@ -134,11 +142,20 @@ def extract_attributes(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         timestamp = post.get("timestamp")
         caption = post.get("caption_text") or ""
         source = post.get("source", "unknown")
+        audience = post.get("audience")
 
         location_tag = post.get("location_tag")
         if location_tag:
             instances.append(
-                _make_record("address", location_tag, post_id, timestamp, source)
+                _make_record(
+                    "address",
+                    location_tag,
+                    post_id,
+                    timestamp,
+                    source,
+                    confidence=1.0,
+                    audience=audience,
+                )
             )
 
         if not caption:
@@ -146,30 +163,70 @@ def extract_attributes(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         doc = nlp(caption)
         for ent in doc.ents:
+            # en_core_web_sm exposes no per-entity score; confidence is a
+            # placeholder for the later model.
             if ent.label_ in ("GPE", "LOC"):
                 instances.append(
-                    _make_record("gpe_loc", ent.text, post_id, timestamp, source)
+                    _make_record(
+                        "gpe_loc",
+                        ent.text,
+                        post_id,
+                        timestamp,
+                        source,
+                        confidence=1.0,
+                        audience=audience,
+                    )
                 )
             elif ent.label_ == "PERSON":
                 instances.append(
-                    _make_record("person", ent.text, post_id, timestamp, source)
+                    _make_record(
+                        "person",
+                        ent.text,
+                        post_id,
+                        timestamp,
+                        source,
+                        confidence=1.0,
+                        audience=audience,
+                    )
                 )
 
         for match in EMAIL_PATTERN.finditer(caption):
             instances.append(
-                _make_record("email", match.group(), post_id, timestamp, source)
+                _make_record(
+                    "email",
+                    match.group(),
+                    post_id,
+                    timestamp,
+                    source,
+                    confidence=1.0,
+                    audience=audience,
+                )
             )
 
         for phone in find_phones(caption):
             instances.append(
-                _make_record("phone", phone, post_id, timestamp, source)
+                _make_record(
+                    "phone",
+                    phone,
+                    post_id,
+                    timestamp,
+                    source,
+                    confidence=1.0,
+                    audience=audience,
+                )
             )
 
         for attribute_type, keywords in KEYWORD_LISTS.items():
             for matched_phrase in _match_keywords(caption, attribute_type, keywords):
                 instances.append(
                     _make_record(
-                        attribute_type, matched_phrase, post_id, timestamp, source
+                        attribute_type,
+                        matched_phrase,
+                        post_id,
+                        timestamp,
+                        source,
+                        confidence=1.0,
+                        audience=audience,
                     )
                 )
 

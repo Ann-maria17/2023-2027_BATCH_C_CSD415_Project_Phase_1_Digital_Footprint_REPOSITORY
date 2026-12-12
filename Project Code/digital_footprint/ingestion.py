@@ -206,6 +206,7 @@ def _normalize_post_record(
         "caption_text": caption_text,
         "location_tag": location_tag,
         "source": source,
+        "audience": None,
     }
 
 
@@ -272,7 +273,8 @@ def parse_export(export_dir: str | Path) -> list[dict[str, Any]]:
     whitelisted files (personal information) are acknowledged but not parsed yet.
 
     Returns:
-        List of dicts: {post_id, timestamp, caption_text, location_tag, source}.
+        List of dicts: {post_id, timestamp, caption_text, location_tag,
+        source, audience}. audience is None until close-friends detection.
     """
     export_dir = Path(export_dir)
     if not export_dir.is_dir():

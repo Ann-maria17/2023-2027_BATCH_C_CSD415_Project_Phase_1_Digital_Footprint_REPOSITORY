@@ -1,0 +1,67 @@
+{
+  "band": "moderate",
+  "breakdown": [
+    {
+      "accessibility": 2.0,
+      "attribute": "email",
+      "contribution": 0.483394,
+      "difficulty": 1.0,
+      "post_count": 1,
+      "reliability": 0.462117,
+      "sensitivity": 0.183,
+      "source_count": 1,
+      "sources": [
+        "comments"
+      ],
+      "visibility": 2.641495
+    },
+    {
+      "accessibility": 2.0,
+      "attribute": "gpe_loc",
+      "contribution": 1.643996,
+      "difficulty": 1.0,
+      "post_count": 3,
+      "reliability": 0.761594,
+      "sensitivity": 0.4,
+      "source_count": 2,
+      "sources": [
+        "posts",
+        "stories"
+      ],
+      "visibility": 4.109989
+    },
+    {
+      "accessibility": 2.0,
+      "attribute": "person",
+      "contribution": 1.233737,
+      "difficulty": 1.0,
+      "post_count": 3,
+      "reliability": 0.905148,
+      "sensitivity": 0.3,
+      "source_count": 3,
+      "sources": [
+        "comments",
+        "posts",
+        "stories"
+      ],
+      "visibility": 4.112456
+    },
+    {
+      "accessibility": 2.0,
+      "attribute": "relationship",
+      "contribution": 2.054995,
+      "difficulty": 1.0,
+      "post_count": 2,
+      "reliability": 0.761594,
+      "sensitivity": 0.5,
+      "source_count": 2,
+      "sources": [
+        "comments",
+        "stories"
+      ],
+      "visibility": 4.109989
+    }
+  ],
+  "normalised": 0.141546,
+  "pds": 0.601791
+}

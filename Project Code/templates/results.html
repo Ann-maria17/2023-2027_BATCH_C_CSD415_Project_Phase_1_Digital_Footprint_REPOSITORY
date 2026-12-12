@@ -95,6 +95,40 @@
     {% endif %}
   </section>
 
+  {% set top_posts = (post_rows or [])[:10] %}
+  <section class="section" aria-labelledby="posts-heading">
+    <h2 id="posts-heading">Posts contributing most</h2>
+    <p class="section-lead">
+      Attribute contributions split equally across the posts that produced them.
+    </p>
+    {% if top_posts %}
+      <div class="table-wrap">
+        <table class="breakdown">
+          <thead>
+            <tr>
+              <th scope="col">Post</th>
+              <th scope="col">Source</th>
+              <th scope="col">Attributes</th>
+              <th scope="col" class="num">Attributed contribution</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for post in top_posts %}
+              <tr>
+                <th scope="row">{{ post.post_id }}</th>
+                <td>{{ post.source }}</td>
+                <td>{{ post.attributes|join(", ") }}</td>
+                <td class="num">{{ "%.3f"|format(post.attributed_contribution) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p>No posts contributed to the score.</p>
+    {% endif %}
+  </section>
+
   <section class="section" aria-labelledby="mitigation-heading">
     <h2 id="mitigation-heading">What you can do</h2>
     {% if rows %}

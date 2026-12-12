@@ -58,7 +58,12 @@ def score_page(
         from digital_footprint.extraction import extract_attributes
         from digital_footprint.ingestion import parse_export
         from digital_footprint.safe_zip import extract_whitelisted
-        from digital_footprint.scoring import compute_pds, normalise_pds, risk_band
+        from digital_footprint.scoring import (
+            compute_pds,
+            compute_post_breakdown,
+            normalise_pds,
+            risk_band,
+        )
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -88,6 +93,7 @@ def score_page(
             pds, breakdown = compute_pds(instances, is_public=is_public)
             normalised = normalise_pds(breakdown)
             band = risk_band(normalised)
+            post_rows = compute_post_breakdown(instances, breakdown)
     except zipfile.BadZipFile:
         return _error_page(request, "That file is not a valid zip.")
     except FileNotFoundError:
@@ -110,6 +116,7 @@ def score_page(
             "normalised": normalised,
             "band": band,
             "breakdown": breakdown,
+            "post_rows": post_rows,
             "is_public": is_public,
         },
     )

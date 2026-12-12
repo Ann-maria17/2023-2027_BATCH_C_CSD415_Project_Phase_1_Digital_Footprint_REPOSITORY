@@ -14,7 +14,7 @@ from digital_footprint import (
     parse_export,
 )
 from digital_footprint.ingestion import discover_whitelisted_files
-from digital_footprint.scoring import normalise_pds, risk_band
+from digital_footprint.scoring import compute_post_breakdown, normalise_pds, risk_band
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -49,6 +49,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("output"),
         help="Directory for CSV export (default: output/)",
     )
+    parser.add_argument(
+        "--no-evidence",
+        action="store_true",
+        help=(
+            "Do not write output/pds_evidence.csv; that file contains the "
+            "user's raw sensitive strings (emails, phone numbers)"
+        ),
+    )
     return parser
 
 
@@ -75,8 +83,15 @@ def main(argv: list[str] | None = None) -> int:
     pds, breakdown = compute_pds(instances, is_public=is_public)
     normalised = normalise_pds(breakdown)
     band = risk_band(normalised)
+    post_rows = compute_post_breakdown(instances, breakdown)
     generate_report(
-        pds, breakdown, normalised, band, output_dir=args.output_dir
+        pds,
+        breakdown,
+        normalised,
+        band,
+        output_dir=args.output_dir,
+        post_rows=post_rows,
+        write_evidence=not args.no_evidence,
     )
     return 0
 
