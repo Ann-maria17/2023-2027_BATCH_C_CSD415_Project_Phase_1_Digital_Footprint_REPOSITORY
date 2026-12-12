@@ -18,6 +18,7 @@ from digital_footprint.config import (
     SENSITIVITY_WEIGHTS,
     SOURCE_ACCESSIBILITY_OVERRIDES,
 )
+from digital_footprint.display import friendly_date, preview_caption, source_ordinals
 from digital_footprint.fuzzy import fuzzy_visibility
 from digital_footprint.schema import normalise_instance
 
@@ -290,15 +291,25 @@ def compute_pds(
 def compute_post_breakdown(
     instances: list[dict[str, Any]],
     breakdown: list[dict[str, Any]],
+    posts: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """
     Attribute each attribute-type contribution equally across its distinct posts.
 
     Attribution is an equal split, so the sum over posts equals the sum of
     attribute contributions; it is for explanation, not a second score.
+
+    When `posts` is provided, each row also gets caption_preview,
+    display_date, caption_text, location_tag, source_index, and
+    source_total. Preview and date stay None when the caption or timestamp
+    is missing. Existing fields and CSV columns are unchanged.
     """
     if not instances:
         return []
+
+    post_lookup: dict[str, dict[str, Any]] = {}
+    if posts:
+        post_lookup = {post["post_id"]: post for post in posts}
 
     post_meta: dict[str, dict[str, Any]] = {}
     for instance in instances:
@@ -315,13 +326,13 @@ def compute_post_breakdown(
     evidence_by_post: dict[str, list[dict[str, Any]]] = defaultdict(list)
 
     for row in breakdown:
-        posts = row.get("posts") or []
-        post_count = len(posts)
+        type_posts = row.get("posts") or []
+        post_count = len(type_posts)
         if post_count == 0:
             continue
         share = row["contribution"] / post_count
         attribute = row["attribute"]
-        for post_id in posts:
+        for post_id in type_posts:
             attributed[post_id] += share
             attributes_by_post[post_id].add(attribute)
         for item in row.get("evidence", []):
@@ -330,6 +341,17 @@ def compute_post_breakdown(
     rows: list[dict[str, Any]] = []
     for post_id, contribution in attributed.items():
         meta = post_meta.get(post_id, {"source": "unknown", "timestamp": None})
+        record = post_lookup.get(post_id)
+        timestamp = meta["timestamp"]
+        caption_preview = None
+        caption_text = None
+        location_tag = None
+        if record is not None:
+            caption_text = record.get("caption_text")
+            location_tag = record.get("location_tag")
+            caption_preview = preview_caption(caption_text)
+            if record.get("timestamp") is not None:
+                timestamp = record.get("timestamp")
         rows.append(
             {
                 "post_id": post_id,
@@ -338,12 +360,21 @@ def compute_post_breakdown(
                 "attributes": sorted(attributes_by_post[post_id]),
                 "evidence": evidence_by_post[post_id],
                 "attributed_contribution": contribution,
+                "caption_preview": caption_preview,
+                "display_date": friendly_date(timestamp),
+                "caption_text": caption_text,
+                "location_tag": location_tag,
             }
         )
 
     rows.sort(
         key=lambda row: (-row["attributed_contribution"], row["post_id"])
     )
+    ordinals = source_ordinals(posts, rows)
+    for row in rows:
+        index, total = ordinals.get(row["post_id"], (1, 1))
+        row["source_index"] = index
+        row["source_total"] = total
     return rows
 
 

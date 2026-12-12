@@ -1,159 +1,118 @@
 {% extends "base.html" %}
 {% block title %}Exposure score{% endblock %}
+{% block hero %}
+  <p class="site-meta">
+    Understand how much personal information your social media posts reveal
+    and identify what you can change to protect your digital privacy.
+  </p>
+{% endblock %}
 {% block content %}
-  {% if band == "low" %}
-    {% set band_label = "Low" %}
-    {% set reading = "The captions in this export expose relatively little scored personal data." %}
-  {% elif band == "moderate" %}
-    {% set band_label = "Moderate" %}
-    {% set reading = "The captions in this export expose a noticeable amount of scored personal data." %}
+  <section class="score-hero" aria-labelledby="exposure-label">
+    <p class="score-kicker" id="exposure-label">Your exposure</p>
+    <div class="pds-line">
+      <p class="pds" data-band="{{ band }}">{{ "%.2f"|format(normalised) }}</p>
+      <p class="pds-scale">out of 1</p>
+    </div>
+    <p class="pds-band"><strong>{{ band_word }} exposure</strong></p>
+    <p class="summary-copy">
+      {{ item_count }} posts contain potentially sensitive information that may reveal details about your personal life.
+    </p>
+    {% if n_fix or n_review or n_optional %}
+      <ul class="count-chips">
+        {% if n_fix %}
+          <li class="chip chip--fix">{{ n_fix }} fix now</li>
+        {% endif %}
+        {% if n_review %}
+          <li class="chip chip--review">{{ n_review }} review</li>
+        {% endif %}
+        {% if n_optional %}
+          <li class="chip chip--optional">{{ n_optional }} optional</li>
+        {% endif %}
+      </ul>
+    {% endif %}
+    <div
+      class="score-bar"
+      role="img"
+      aria-label="Score {{ '%.2f'|format(normalised) }} out of 1, {{ band_word }} exposure. Low below {{ low_cut }}, moderate below {{ moderate_cut }}, high at or above {{ moderate_cut }}."
+    >
+      <div class="score-bar__track">
+        <span class="score-bar__zone score-bar__zone--low" style="width: {{ low_width }}%"></span>
+        <span class="score-bar__zone score-bar__zone--moderate" style="width: {{ moderate_width }}%"></span>
+        <span class="score-bar__zone score-bar__zone--high" style="width: {{ high_width }}%"></span>
+        <span class="score-bar__marker" style="left: {{ marker_pct }}%"></span>
+      </div>
+      <div class="score-bar__labels">
+        <span style="width: {{ low_width }}%">Low</span>
+        <span style="width: {{ moderate_width }}%">Moderate</span>
+        <span style="width: {{ high_width }}%">High</span>
+      </div>
+    </div>
+    <p class="pds-note">
+      This is an estimate to help you decide what to review, not a verdict.
+    </p>
+  </section>
+
+  <div class="filters" role="group" aria-label="Filter posts">
+    <button type="button" class="filter-btn" data-filter="all" aria-pressed="true">All ({{ item_count }})</button>
+    <button type="button" class="filter-btn" data-filter="fix_now" aria-pressed="false">Fix now ({{ n_fix }})</button>
+    <button type="button" class="filter-btn" data-filter="review" aria-pressed="false">Review ({{ n_review }})</button>
+    <button type="button" class="filter-btn" data-filter="optional" aria-pressed="false">Optional ({{ n_optional }})</button>
+  </div>
+
+  {% if cards %}
+    <ul class="post-cards">
+      {% for card in cards %}
+        <li class="post-card" data-urgency="{{ card.urgency }}">
+          <p class="badge badge--{{ card.urgency }}">{{ card.urgency_label }}</p>
+          <h2 class="post-card__headline">{{ card.headline }}</h2>
+          <p class="post-card__where">{{ card.where }}</p>
+          <p class="post-card__caption">{{ card.snippet_html|safe }}</p>
+          <div class="post-card__findings">
+            <p class="post-card__findings-label">Found in this post</p>
+            <ul class="finding-chips">
+              {% for finding in card.findings %}
+                <li class="finding-chip">{{ finding }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+          <p class="post-card__file">File: {{ card.file_name }}</p>
+          {% if card.also_found %}
+            <p class="post-card__also">{{ card.also_found }}</p>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
   {% else %}
-    {% set band_label = "High" %}
-    {% set reading = "The captions in this export expose a large amount of scored personal data." %}
+    <p>No posts need changes.</p>
   {% endif %}
 
-  {% set rows = breakdown|sort(attribute="contribution", reverse=true) %}
-  {% set max_c = rows[0].contribution if rows else 0 %}
-
-  {% set labels = {
-    "email": "Email address",
-    "phone": "Phone number",
-    "address": "Address / location tag",
-    "gpe_loc": "Named place",
-    "person": "Person name",
-    "relationship": "Relationship status",
-    "religious": "Religious affiliation",
-    "political": "Political affiliation",
-    "workplace": "Workplace"
-  } %}
-
-  {% set advice = {
-    "email": "You put an email address in a caption. Edit or archive those posts. Changing the caption later does not remove copies that were already taken.",
-    "phone": "You published a phone number in a caption. Remove it from that post and from any older captions that repeat it.",
-    "address": "A location tag or address appeared on a post. Strip tags you do not want tied to you, especially home or routine places.",
-    "gpe_loc": "Captions name specific places, which makes movement and home area easier to infer. Drop or generalize those names on posts that are still public.",
-    "person": "You named other people in captions. That exposes their identity alongside yours. Remove names where they did not agree to be identified.",
-    "relationship": "Relationship language in your captions is easy to score and easy to misuse. Rewrite or delete posts that state your status or name a partner.",
-    "religious": "Religious affiliation showed up in caption text. If that is not something you intend to broadcast, edit those posts.",
-    "political": "Political affiliation or voting language is in your captions. Treat that as public record until you remove it.",
-    "workplace": "Your employer or workplace is stated in a caption. Remove or generalize it if that link was not intentional."
-  } %}
-
-  <section class="score-hero" aria-labelledby="pds-label">
-    <h1 id="pds-label" class="score-kicker">Personal data score</h1>
-    <p class="pds" data-band="{{ band }}">{{ "%.2f"|format(normalised) }}</p>
-    <p class="pds-band">
-      <strong>{{ band_label }} exposure.</strong> {{ reading }}
-    </p>
-    <p class="pds-note">
-      Account treated as {{ "public" if is_public else "private" }}
-      (accessibility {{ 4 if is_public else 2 }} of 4).
-      Paper-formula PDS: {{ "%.2f"|format(pds) }} (0-8 visibility scale).
-    </p>
-  </section>
-
-  <section class="section" aria-labelledby="breakdown-heading">
-    <h2 id="breakdown-heading">Attribute breakdown</h2>
-    <p class="section-lead">
-      Sorted by contribution. Heavier rows are doing more of the score.
-    </p>
-    {% if rows %}
-      <div class="table-wrap">
-        <table class="breakdown">
-          <thead>
-            <tr>
-              <th scope="col">Attribute</th>
-              <th scope="col" class="num">Sensitivity</th>
-              <th scope="col" class="num">Visibility (0-8)</th>
-              <th scope="col" class="num">Sources</th>
-              <th scope="col" class="num">Contribution</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in rows %}
-              {% set share = (row.contribution / max_c) if max_c else 0 %}
-              {% if share >= 0.7 %}
-                {% set weight = "major" %}
-              {% elif share >= 0.4 %}
-                {% set weight = "mid" %}
-              {% else %}
-                {% set weight = "minor" %}
-              {% endif %}
-              <tr class="row-{{ weight }}">
-                <th scope="row">{{ labels.get(row.attribute, row.attribute) }}</th>
-                <td class="num">{{ "%.3f"|format(row.sensitivity) }}</td>
-                <td class="num">{{ "%.2f"|format(row.visibility) }}</td>
-                <td class="num">{{ row.source_count }}</td>
-                <td class="num">{{ "%.3f"|format(row.contribution) }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <p>No scored attributes were found in the caption text this version reads.</p>
-    {% endif %}
-  </section>
-
-  {% set top_posts = (post_rows or [])[:10] %}
-  <section class="section" aria-labelledby="posts-heading">
-    <h2 id="posts-heading">Posts contributing most</h2>
-    <p class="section-lead">
-      Attribute contributions split equally across the posts that produced them.
-    </p>
-    {% if top_posts %}
-      <div class="table-wrap">
-        <table class="breakdown">
-          <thead>
-            <tr>
-              <th scope="col">Post</th>
-              <th scope="col">Source</th>
-              <th scope="col">Attributes</th>
-              <th scope="col" class="num">Attributed contribution</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for post in top_posts %}
-              <tr>
-                <th scope="row">{{ post.post_id }}</th>
-                <td>{{ post.source }}</td>
-                <td>{{ post.attributes|join(", ") }}</td>
-                <td class="num">{{ "%.3f"|format(post.attributed_contribution) }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <p>No posts contributed to the score.</p>
-    {% endif %}
-  </section>
-
-  <section class="section" aria-labelledby="mitigation-heading">
-    <h2 id="mitigation-heading">What you can do</h2>
-    {% if rows %}
-      <ul class="mitigations">
-        {% for row in rows %}
-          <li class="mitigation">
-            <p class="mitigation__meta">
-              {{ labels.get(row.attribute, row.attribute) }}
-              · contribution {{ "%.3f"|format(row.contribution) }}
-            </p>
-            <p class="mitigation__advice">
-              {{ advice.get(row.attribute, "Review the posts that produced this attribute and remove what you did not mean to leave public.") }}
-            </p>
-          </li>
-        {% endfor %}
-      </ul>
-    {% else %}
-      <p>
-        Nothing in this export triggered a scored attribute, so there is no
-        attribute-specific action list.
-      </p>
-    {% endif %}
-  </section>
+  <p class="privacy-foot">
+    Nothing was uploaded anywhere. Your files were read on this computer only. Messages are never read.
+  </p>
 
   <p class="again">
     <a href="/">Score another export</a>
   </p>
+{% endblock %}
+
+{% block scripts %}
+  <script>
+    (function () {
+      var buttons = document.querySelectorAll("[data-filter]");
+      var cards = document.querySelectorAll(".post-card");
+      function setFilter(name) {
+        cards.forEach(function (card) {
+          card.hidden = name !== "all" && card.getAttribute("data-urgency") !== name;
+        });
+        buttons.forEach(function (btn) {
+          btn.setAttribute("aria-pressed", String(btn.getAttribute("data-filter") === name));
+        });
+      }
+      buttons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          setFilter(btn.getAttribute("data-filter"));
+        });
+      });
+    })();
+  </script>
 {% endblock %}

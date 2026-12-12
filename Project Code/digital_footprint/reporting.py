@@ -16,6 +16,7 @@ def generate_report(
     output_dir: str | Path = "output",
     post_rows: list | None = None,
     write_evidence: bool = True,
+    write_preview: bool = True,
 ) -> Path:
     """
     Print a ranked attribute breakdown and export results to CSV.
@@ -25,7 +26,8 @@ def generate_report(
 
     When post_rows is omitted, the console table and existing CSVs are
     unchanged. pds_evidence.csv contains raw sensitive strings; callers may
-    set write_evidence=False to skip it.
+    set write_evidence=False to skip it. Caption previews can be blanked
+    with write_preview=False.
 
     Returns:
         Path to the written breakdown CSV file.
@@ -80,6 +82,8 @@ def generate_report(
             "source",
             "attributes",
             "attributed_contribution",
+            "display_date",
+            "caption_preview",
         ]
         posts_df = pd.DataFrame(
             [
@@ -88,6 +92,10 @@ def generate_report(
                     "source": row["source"],
                     "attributes": row["attributes"],
                     "attributed_contribution": row["attributed_contribution"],
+                    "display_date": row.get("display_date"),
+                    "caption_preview": (
+                        row.get("caption_preview") if write_preview else ""
+                    ),
                 }
                 for row in post_rows
             ],

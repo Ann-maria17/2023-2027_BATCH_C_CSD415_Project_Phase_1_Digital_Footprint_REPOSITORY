@@ -57,6 +57,14 @@ def build_parser() -> argparse.ArgumentParser:
             "user's raw sensitive strings (emails, phone numbers)"
         ),
     )
+    parser.add_argument(
+        "--no-preview",
+        action="store_true",
+        help=(
+            "Blank caption_preview in output/pds_posts.csv; previews contain "
+            "the user's own captions"
+        ),
+    )
     return parser
 
 
@@ -83,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     pds, breakdown = compute_pds(instances, is_public=is_public)
     normalised = normalise_pds(breakdown)
     band = risk_band(normalised)
-    post_rows = compute_post_breakdown(instances, breakdown)
+    post_rows = compute_post_breakdown(instances, breakdown, posts=posts)
     generate_report(
         pds,
         breakdown,
@@ -92,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         output_dir=args.output_dir,
         post_rows=post_rows,
         write_evidence=not args.no_evidence,
+        write_preview=not args.no_preview,
     )
     return 0
 

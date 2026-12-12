@@ -78,3 +78,35 @@ def test_posts_sorted_by_attributed_contribution_descending() -> None:
 
 def test_empty_instances_give_empty_post_breakdown() -> None:
     assert compute_post_breakdown([], []) == []
+
+
+def test_compute_post_breakdown_without_posts_leaves_preview_none() -> None:
+    instances = [_instance("email", "post-a")]
+    _, breakdown = compute_pds(instances, is_public=True)
+    rows = compute_post_breakdown(instances, breakdown)
+    assert rows[0]["caption_preview"] is None
+    assert rows[0]["post_id"] == "post-a"
+
+
+def test_compute_post_breakdown_fills_preview_when_posts_given() -> None:
+    instances = [_instance("email", "post-a", timestamp="2024-03-12T12:00:00")]
+    posts = [
+        {
+            "post_id": "post-a",
+            "timestamp": "2024-03-12T12:00:00",
+            "caption_text": "  hello   world  " + ("word " * 40),
+            "location_tag": None,
+            "source": "posts",
+        }
+    ]
+    _, breakdown = compute_pds(instances, is_public=True)
+    rows = compute_post_breakdown(instances, breakdown, posts=posts)
+    preview = rows[0]["caption_preview"]
+    assert preview is not None
+    assert "  " not in preview
+    assert preview.endswith("...")
+    assert len(preview) == 123  # 120 chars plus '...'
+    assert rows[0]["display_date"] == "12 Mar 2024, 12:00 pm"
+    assert rows[0]["caption_text"] is not None
+    assert rows[0]["source_index"] == 1
+    assert rows[0]["source_total"] == 1
