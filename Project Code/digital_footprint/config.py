@@ -13,6 +13,14 @@ SENSITIVITY_WEIGHTS = {
     "workplace": 0.45,
 }
 
+# Optional model classifier settings (used only by scripts/eval_classifier.py --classifier models).
+MODEL_THRESHOLDS = {
+    "relationship": 0.7,
+    "religious": 0.7,
+    "political": 0.7,
+    "workplace": 0.7,
+}
+NER_MIN_SCORE = 0.8
 ATTRIBUTE_TYPES = tuple(SENSITIVITY_WEIGHTS)
 MAX_VISIBILITY = 8.0
 # Normalised score < 0.10 low, < 0.30 moderate, else high. Chosen by scoring reference scenarios
