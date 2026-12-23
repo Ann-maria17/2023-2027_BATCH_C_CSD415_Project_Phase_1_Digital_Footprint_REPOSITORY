@@ -7,6 +7,7 @@ Usage:
     python scripts/eval_classifier.py --data tests/data/eval_captions_v2.jsonl --split dev
     python scripts/eval_classifier.py --classifier models --level caption
     python scripts/eval_classifier.py --classifier models --sweep-threshold
+    python scripts/eval_classifier.py --compare --nli-threshold 0.6
 """
 
 from __future__ import annotations
@@ -33,7 +34,8 @@ TYPES = (
 )
 
 DEFAULT_DATA = ROOT / "tests" / "data" / "eval_captions.jsonl"
-SWEEP_THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)
+SWEEP_THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.97)
+COMPARE_VARIANTS = ("rules", "models", "both", "either")
 
 
 def texts_match(left: str, right: str) -> bool:
@@ -169,12 +171,142 @@ def print_sweep(rows: list[tuple[float, dict[str, dict[str, int]]]]) -> None:
         )
 
 
+def empty_counts() -> dict[str, dict[str, int]]:
+    return {
+        name: {"tp": 0, "fp": 0, "fn": 0} for name in list(TYPES) + ["overall"]
+    }
+
+
+def score_caption_sets(
+    cases: list[dict], pred_sets: list[set[str]]
+) -> tuple[dict[str, dict[str, int]], list[str]]:
+    counts = empty_counts()
+    mistakes: list[str] = []
+    for case, pred_types in zip(cases, pred_sets):
+        case_id = str(case.get("id", ""))
+        caption = str(case.get("caption") or "")
+        note = str(case.get("note") or "")
+        expected = [
+            item
+            for item in (case.get("expected") or [])
+            if isinstance(item, dict) and item.get("type")
+        ]
+        gold_types = {item.get("type") for item in expected}
+        for kind in TYPES:
+            in_gold = kind in gold_types
+            in_pred = kind in pred_types
+            if in_gold and in_pred:
+                counts[kind]["tp"] += 1
+                counts["overall"]["tp"] += 1
+            elif in_gold:
+                counts[kind]["fn"] += 1
+                counts["overall"]["fn"] += 1
+                mistakes.append(f"FN {case_id}\t{caption}\t{kind}\texpected\t{note}")
+            elif in_pred:
+                counts[kind]["fp"] += 1
+                counts["overall"]["fp"] += 1
+                mistakes.append(f"FP {case_id}\t{caption}\t{kind}\tpredicted\t{note}")
+    return counts, mistakes
+
+
+def combine_variants(
+    rules_sets: list[set[str]], models_sets: list[set[str]]
+) -> dict[str, list[set[str]]]:
+    return {
+        "rules": rules_sets,
+        "models": models_sets,
+        "both": [r & m for r, m in zip(rules_sets, models_sets)],
+        "either": [r | m for r, m in zip(rules_sets, models_sets)],
+    }
+
+
+def compare_captions(
+    cases: list[dict], rules_detect, models_detect
+) -> dict[str, dict[str, dict[str, int]]]:
+    rules_sets: list[set[str]] = []
+    models_sets: list[set[str]] = []
+    for case in cases:
+        rules_sets.append(
+            {
+                pred.get("attribute_type")
+                for pred in rules_detect(case)
+                if pred.get("attribute_type")
+            }
+        )
+        models_sets.append(
+            {
+                pred.get("attribute_type")
+                for pred in models_detect(case)
+                if pred.get("attribute_type")
+            }
+        )
+    variants = combine_variants(rules_sets, models_sets)
+    results: dict[str, dict[str, dict[str, int]]] = {}
+    for name, sets in variants.items():
+        counts, _mistakes = score_caption_sets(cases, sets)
+        results[name] = counts
+    return results
+
+
+def build_model_thresholds(
+    base: dict[str, float],
+    keyword_types,
+    nli_threshold: float | None,
+    overrides: dict[str, float],
+) -> dict[str, float]:
+    limits = dict(base)
+    if nli_threshold is not None:
+        for kind in keyword_types:
+            limits[kind] = nli_threshold
+    limits.update(overrides)
+    return limits
+
+
+def print_compare(results: dict[str, dict[str, dict[str, int]]]) -> None:
+    header = f"{'type':<14}"
+    for variant in COMPARE_VARIANTS:
+        header += f" {variant + ' P':>10} {variant + ' R':>10} {variant + ' F1':>10}"
+    print(header)
+    print("-" * len(header))
+    for name in list(TYPES) + ["overall"]:
+        line = f"{name:<14}"
+        for variant in COMPARE_VARIANTS:
+            cell = results[variant][name]
+            precision = ratio(cell["tp"], cell["tp"] + cell["fp"])
+            recall = ratio(cell["tp"], cell["tp"] + cell["fn"])
+            f1 = f1_score(precision, recall)
+            line += f" {precision:10.3f} {recall:10.3f} {f1:10.3f}"
+        print(line)
+
+
 def score_cases(
     cases: list[dict], detect, level: str = "span"
 ) -> tuple[dict[str, dict[str, int]], list[str]]:
-    counts: dict[str, dict[str, int]] = {
-        name: {"tp": 0, "fp": 0, "fn": 0} for name in list(TYPES) + ["overall"]
-    }
+    if level == "caption":
+        pred_sets: list[set[str]] = []
+        errors: list[str] = []
+        for case in cases:
+            case_id = str(case.get("id", ""))
+            caption = str(case.get("caption") or "")
+            note = str(case.get("note") or "")
+            try:
+                detections = detect(case)
+            except RuntimeError:
+                raise
+            except Exception as exc:
+                detections = []
+                errors.append(f"ERROR {case_id}\t{caption}\t{exc}\t{note}")
+            pred_sets.append(
+                {
+                    pred.get("attribute_type")
+                    for pred in detections
+                    if pred.get("attribute_type")
+                }
+            )
+        counts, mistakes = score_caption_sets(cases, pred_sets)
+        return counts, errors + mistakes
+
+    counts = empty_counts()
     mistakes: list[str] = []
 
     for case in cases:
@@ -193,33 +325,6 @@ def score_cases(
         except Exception as exc:
             detections = []
             mistakes.append(f"ERROR {case_id}\t{caption}\t{exc}\t{note}")
-
-        if level == "caption":
-            gold_types = {item.get("type") for item in expected}
-            pred_types = {
-                pred.get("attribute_type")
-                for pred in detections
-                if pred.get("attribute_type")
-            }
-            for kind in TYPES:
-                in_gold = kind in gold_types
-                in_pred = kind in pred_types
-                if in_gold and in_pred:
-                    counts[kind]["tp"] += 1
-                    counts["overall"]["tp"] += 1
-                elif in_gold:
-                    counts[kind]["fn"] += 1
-                    counts["overall"]["fn"] += 1
-                    mistakes.append(
-                        f"FN {case_id}\t{caption}\t{kind}\texpected\t{note}"
-                    )
-                elif in_pred:
-                    counts[kind]["fp"] += 1
-                    counts["overall"]["fp"] += 1
-                    mistakes.append(
-                        f"FP {case_id}\t{caption}\t{kind}\tpredicted\t{note}"
-                    )
-            continue
 
         pairs, extra, missing = pair_detections(expected, detections)
         for gold, _pred in pairs:
@@ -298,32 +403,63 @@ def main() -> int:
     parser.add_argument(
         "--sweep-threshold",
         action="store_true",
-        help="With --classifier models, try thresholds 0.5 to 0.9 and print one table",
+        help=(
+            "With --classifier models, try thresholds "
+            + ", ".join(f"{value:g}" for value in SWEEP_THRESHOLDS)
+            + " and print one table"
+        ),
+    )
+    parser.add_argument(
+        "--nli-threshold",
+        type=float,
+        default=None,
+        metavar="VALUE",
+        help="Threshold for all four keyword types in the models run (models or --compare)",
+    )
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        help=(
+            "Caption-level comparison of rules, models, both (AND) and either (OR); "
+            "uses caption level"
+        ),
     )
     parser.add_argument(
         "--level",
         choices=("span", "caption"),
-        default="span",
+        default=None,
         help="span: match each expected text (default); caption: one hit per caption and type",
     )
     args = parser.parse_args()
+
+    if args.level is None:
+        args.level = "caption" if args.compare else "span"
+    if args.compare and args.level != "caption":
+        parser.error("--compare needs --level caption")
+    if args.compare and args.sweep_threshold:
+        parser.error("--compare cannot be used with --sweep-threshold")
+    if args.nli_threshold is not None and not 0.0 <= args.nli_threshold <= 1.0:
+        parser.error("--nli-threshold must be between 0 and 1")
 
     try:
         overrides = parse_thresholds(args.threshold)
     except ValueError as exc:
         parser.error(str(exc))
-    if overrides and args.classifier != "models":
-        parser.error("--threshold needs --classifier models")
+    uses_models = args.classifier == "models" or args.compare
+    if overrides and not uses_models:
+        parser.error("--threshold needs --classifier models or --compare")
+    if args.nli_threshold is not None and not uses_models:
+        parser.error("--nli-threshold needs --classifier models or --compare")
     if args.sweep_threshold and args.classifier != "models":
         parser.error("--sweep-threshold needs --classifier models")
 
-    if args.classifier == "rules":
+    if args.classifier == "rules" or args.compare:
         try:
             from digital_footprint.extraction import extract_attributes
         except Exception as exc:
             print(f"Could not import extract_attributes: {exc}", file=sys.stderr)
             return 1
-    else:
+    if uses_models:
         try:
             from digital_footprint import model_classifier
             from digital_footprint.config import MODEL_THRESHOLDS
@@ -341,12 +477,34 @@ def main() -> int:
         cases = [case for case in cases if case.get("split") == args.split]
 
     try:
+        if args.compare:
+            base = build_model_thresholds(
+                MODEL_THRESHOLDS,
+                model_classifier.HYPOTHESES,
+                args.nli_threshold,
+                overrides,
+            )
+
+            def rules_detect(case: dict) -> list[dict]:
+                return extract_attributes([as_post(case)])
+
+            def models_detect(case: dict) -> list[dict]:
+                return detect_with_models(case, base, model_classifier)
+
+            results = compare_captions(cases, rules_detect, models_detect)
+            print_compare(results)
+            return 0
+
         if args.classifier == "rules":
             def detect(case: dict) -> list[dict]:
                 return extract_attributes([as_post(case)])
         else:
-            base = dict(MODEL_THRESHOLDS)
-            base.update(overrides)
+            base = build_model_thresholds(
+                MODEL_THRESHOLDS,
+                model_classifier.HYPOTHESES,
+                args.nli_threshold,
+                overrides,
+            )
 
             if args.sweep_threshold:
                 rows: list[tuple[float, dict[str, dict[str, int]]]] = []

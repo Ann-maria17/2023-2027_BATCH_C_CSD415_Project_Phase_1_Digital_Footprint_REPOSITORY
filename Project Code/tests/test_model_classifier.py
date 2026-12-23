@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from digital_footprint import model_classifier
+from digital_footprint.config import MODEL_THRESHOLDS
 
 ROOT = Path(__file__).resolve().parents[1]
 EVAL_PATH = ROOT / "scripts" / "eval_classifier.py"
@@ -219,3 +221,155 @@ def test_extract_attributes_is_unchanged_without_new_module() -> None:
         text=True,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_compare_variants_and_or_bounds() -> None:
+    eval_module = _load_eval_module()
+    rules_sets = [
+        {"relationship", "person"},
+        {"person"},
+        set(),
+        {"email"},
+    ]
+    models_sets = [
+        {"relationship"},
+        {"relationship", "person"},
+        {"political"},
+        {"email"},
+    ]
+    variants = eval_module.combine_variants(rules_sets, models_sets)
+    for index in range(len(rules_sets)):
+        both = variants["both"][index]
+        either = variants["either"][index]
+        assert both <= variants["rules"][index]
+        assert both <= variants["models"][index]
+        assert either >= variants["rules"][index]
+        assert either >= variants["models"][index]
+        assert both <= either
+
+    cases = [
+        {
+            "id": "c1",
+            "caption": "cap1",
+            "expected": [{"type": "relationship"}, {"type": "person"}],
+            "note": "",
+        },
+        {
+            "id": "c2",
+            "caption": "cap2",
+            "expected": [{"type": "person"}],
+            "note": "",
+        },
+        {
+            "id": "c3",
+            "caption": "cap3",
+            "expected": [{"type": "political"}],
+            "note": "",
+        },
+        {
+            "id": "c4",
+            "caption": "cap4",
+            "expected": [{"type": "email"}],
+            "note": "",
+        },
+    ]
+
+    def make_detect(sets_by_id):
+        return lambda case: [
+            {"attribute_type": kind} for kind in sets_by_id[case["id"]]
+        ]
+
+    rules_by_id = dict(zip(("c1", "c2", "c3", "c4"), rules_sets))
+    models_by_id = dict(zip(("c1", "c2", "c3", "c4"), models_sets))
+    results = eval_module.compare_captions(
+        cases, make_detect(rules_by_id), make_detect(models_by_id)
+    )
+    assert results["rules"]["overall"] == {"tp": 4, "fp": 0, "fn": 1}
+    assert results["models"]["overall"] == {"tp": 4, "fp": 1, "fn": 1}
+    assert results["both"]["overall"] == {"tp": 3, "fp": 0, "fn": 2}
+    assert results["either"]["overall"] == {"tp": 5, "fp": 1, "fn": 0}
+
+
+def test_nli_threshold_is_overridden_by_named_threshold() -> None:
+    eval_module = _load_eval_module()
+    limits = eval_module.build_model_thresholds(
+        MODEL_THRESHOLDS,
+        model_classifier.HYPOTHESES,
+        0.6,
+        {"relationship": 0.9},
+    )
+    assert limits["relationship"] == 0.9
+    assert limits["religious"] == 0.6
+    assert limits["political"] == 0.6
+    assert limits["workplace"] == 0.6
+
+    plain = eval_module.build_model_thresholds(
+        MODEL_THRESHOLDS, model_classifier.HYPOTHESES, 0.6, {}
+    )
+    assert all(plain[kind] == 0.6 for kind in model_classifier.HYPOTHESES)
+
+
+def test_models_caption_level_prints_mistakes(monkeypatch, capsys, tmp_path) -> None:
+    eval_module = _load_eval_module()
+    data = tmp_path / "cases.jsonl"
+    row = {
+        "id": "c1",
+        "caption": "I am married",
+        "expected": [{"type": "relationship", "text": "married"}],
+        "note": "tiny",
+    }
+    data.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    monkeypatch.setattr(model_classifier, "classify", lambda caption, **kwargs: [])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "eval_classifier.py",
+            "--classifier",
+            "models",
+            "--level",
+            "caption",
+            "--data",
+            str(data),
+        ],
+    )
+    assert eval_module.main() == 0
+    out = capsys.readouterr().out
+    assert "Mistakes" in out
+    assert "FN c1\tI am married\trelationship\texpected\ttiny" in out
+
+
+def test_compare_table_prints_all_variants(monkeypatch, capsys, tmp_path) -> None:
+    eval_module = _load_eval_module()
+    data = tmp_path / "cases.jsonl"
+    row = {
+        "id": "c1",
+        "caption": "I am married",
+        "expected": [{"type": "relationship", "text": "married"}],
+        "note": "",
+    }
+    data.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    monkeypatch.setattr(
+        model_classifier,
+        "classify",
+        lambda caption, **kwargs: [
+            {"type": "relationship", "text": caption, "confidence": 0.9}
+        ],
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "eval_classifier.py",
+            "--compare",
+            "--nli-threshold",
+            "0.6",
+            "--data",
+            str(data),
+        ],
+    )
+    assert eval_module.main() == 0
+    out = capsys.readouterr().out
+    for variant in ("rules", "models", "both", "either"):
+        assert f"{variant} F1" in out
+    assert "overall" in out
