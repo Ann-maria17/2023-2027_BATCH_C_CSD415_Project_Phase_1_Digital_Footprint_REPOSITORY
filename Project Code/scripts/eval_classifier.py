@@ -4,9 +4,6 @@
 Usage:
     python scripts/eval_classifier.py
     python scripts/eval_classifier.py --data tests/data/eval_captions.jsonl
-    python scripts/eval_classifier.py --verifier
-    python scripts/eval_classifier.py --verifier --min-confidence 0.33
-    python scripts/eval_classifier.py --verifier --sweep
 """
 
 from __future__ import annotations
@@ -14,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,29 +130,7 @@ def main() -> int:
         default=DEFAULT_DATA,
         help="JSONL labelled captions",
     )
-    parser.add_argument(
-        "--verifier",
-        action="store_true",
-        help="Filter person, place, and keyword hits with the local verifier",
-    )
-    parser.add_argument(
-        "--min-confidence",
-        type=float,
-        default=None,
-        help="With --verifier: keep threshold for this run (default: config value)",
-    )
-    parser.add_argument(
-        "--sweep",
-        action="store_true",
-        help="With --verifier: compare thresholds 0.33, 0.67 and 1.0 from the cache",
-    )
     args = parser.parse_args()
-    if args.sweep and not args.verifier:
-        parser.error("--sweep needs --verifier")
-    if args.min_confidence is not None and not args.verifier:
-        parser.error("--min-confidence needs --verifier")
-    if args.sweep and args.min_confidence is not None:
-        parser.error("--sweep and --min-confidence cannot be used together")
 
     try:
         from digital_footprint.extraction import extract_attributes
@@ -170,47 +144,6 @@ def main() -> int:
         print(f"Could not read {args.data}: {exc}", file=sys.stderr)
         return 1
 
-    if args.sweep:
-        return run_sweep(cases, extract_attributes)
-
-    counts, mistakes = score_cases(
-        cases, extract_attributes, args.verifier, args.min_confidence
-    )
-
-    print_table(counts)
-    print()
-    print("Mistakes")
-    print("--------")
-    if not mistakes:
-        print("(none)")
-    else:
-        print("kind id\tcaption\ttype\ttext\tnote")
-        for line in mistakes:
-            print(line)
-    return 0
-
-
-SWEEP_THRESHOLDS = (0.33, 0.67, 1.0)
-
-_TYPE_LABELS = {
-    "email": "email",
-    "phone": "phone",
-    "address": "addr",
-    "gpe_loc": "gpe",
-    "person": "pers",
-    "relationship": "rel",
-    "religious": "relig",
-    "political": "polit",
-    "workplace": "work",
-}
-
-
-def score_cases(
-    cases: list[dict],
-    extract_attributes,
-    use_verifier: bool,
-    min_confidence: float | None = None,
-) -> tuple[dict[str, dict[str, int]], list[str]]:
     counts: dict[str, dict[str, int]] = {
         name: {"tp": 0, "fp": 0, "fn": 0} for name in list(TYPES) + ["overall"]
     }
@@ -226,21 +159,14 @@ def score_cases(
             if isinstance(item, dict) and item.get("type")
         ]
         try:
-            if min_confidence is None:
-                detections = extract_attributes(
-                    [as_post(case)], use_verifier=use_verifier
-                )
-            else:
-                detections = extract_attributes(
-                    [as_post(case)],
-                    use_verifier=use_verifier,
-                    min_confidence=min_confidence,
-                )
+            detections = extract_attributes([as_post(case)])
         except RuntimeError:
             raise
         except Exception as exc:
             detections = []
-            mistakes.append(f"ERROR {case_id}\t{caption}\t{exc}\t{note}")
+            mistakes.append(
+                f"ERROR {case_id}\t{caption}\t{exc}\t{note}"
+            )
 
         pairs, extra, missing = pair_detections(expected, detections)
         for gold, _pred in pairs:
@@ -254,50 +180,29 @@ def score_cases(
             if kind in counts:
                 counts[kind]["fp"] += 1
             counts["overall"]["fp"] += 1
-            mistakes.append(f"FP {case_id}\t{caption}\t{kind}\t{text}\t{note}")
+            mistakes.append(
+                f"FP {case_id}\t{caption}\t{kind}\t{text}\t{note}"
+            )
         for gold in missing:
             kind = gold.get("type") or "unknown"
             text = gold.get("text") or ""
             if kind in counts:
                 counts[kind]["fn"] += 1
             counts["overall"]["fn"] += 1
-            mistakes.append(f"FN {case_id}\t{caption}\t{kind}\t{text}\t{note}")
-    return counts, mistakes
+            mistakes.append(
+                f"FN {case_id}\t{caption}\t{kind}\t{text}\t{note}"
+            )
 
-
-def print_sweep(rows: list[tuple[float, dict[str, dict[str, int]]]]) -> None:
-    type_headers = " ".join(f"{_TYPE_LABELS[name]:>5}" for name in TYPES)
-    header = (
-        f"{'threshold':>9} {'P':>6} {'R':>6} {'F1':>6} "
-        f"{'TP':>4} {'FP':>4} {'FN':>4}  {type_headers}"
-    )
-    print(header)
-    print("-" * len(header))
-    for threshold, counts in rows:
-        cell = counts["overall"]
-        precision = ratio(cell["tp"], cell["tp"] + cell["fp"])
-        recall = ratio(cell["tp"], cell["tp"] + cell["fn"])
-        f1 = f1_score(precision, recall)
-        type_cells = " ".join(
-            f"{f1_score(ratio(counts[name]['tp'], counts[name]['tp'] + counts[name]['fp']), ratio(counts[name]['tp'], counts[name]['tp'] + counts[name]['fn'])):5.3f}"
-            for name in TYPES
-        )
-        print(
-            f"{threshold:9.2f} {precision:6.3f} {recall:6.3f} {f1:6.3f} "
-            f"{cell['tp']:4d} {cell['fp']:4d} {cell['fn']:4d}  {type_cells}"
-        )
-
-
-def run_sweep(cases: list[dict], extract_attributes) -> int:
-    # Warm the cache once at the strictest bar that needs all answers, then
-    # reuse cached answers for the other thresholds (no new model calls).
-    rows: list[tuple[float, dict[str, dict[str, int]]]] = []
-    for threshold in SWEEP_THRESHOLDS:
-        counts, _mistakes = score_cases(
-            cases, extract_attributes, True, threshold
-        )
-        rows.append((threshold, counts))
-    print_sweep(rows)
+    print_table(counts)
+    print()
+    print("Mistakes")
+    print("--------")
+    if not mistakes:
+        print("(none)")
+    else:
+        print("kind id\tcaption\ttype\ttext\tnote")
+        for line in mistakes:
+            print(line)
     return 0
 
 

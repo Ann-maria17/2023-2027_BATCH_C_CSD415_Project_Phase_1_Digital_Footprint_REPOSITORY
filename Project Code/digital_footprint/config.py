@@ -18,10 +18,6 @@ MAX_VISIBILITY = 8.0
 # Normalised score < 0.10 low, < 0.30 moderate, else high. Chosen by scoring reference scenarios
 # (see tests/test_bands.py); not validated against real users.
 RISK_BANDS = (0.10, 0.30)
-# Optional caption verifier: keep a candidate when the share of "yes"
-# answers rounds to at least this value (2 of 3 rounds to 0.67).
-VERIFIER_MIN_CONFIDENCE = 0.67
-
 # Keyword lists for simple caption classifiers (case-insensitive phrase matching).
 KEYWORD_LISTS = {
     "relationship": [

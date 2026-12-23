@@ -124,9 +124,6 @@ def find_phones(text: str) -> list[str]:
 
 def extract_attributes(
     posts: list[dict[str, Any]],
-    *,
-    use_verifier: bool = False,
-    min_confidence: float | None = None,
 ) -> list[dict[str, Any]]:
     """
     Extract privacy-relevant attributes from post captions.
@@ -138,10 +135,6 @@ def extract_attributes(
     Each finding is stored as:
         {attribute_type, evidence_text, source_post_id, timestamp, source,
          modality, confidence, audience}.
-
-    use_verifier is off by default. When True, person, place, and keyword
-    candidates are kept only if the local verifier agrees. min_confidence
-    overrides VERIFIER_MIN_CONFIDENCE for this call only.
     """
     nlp = _get_nlp()
     instances: list[dict[str, Any]] = []
@@ -239,34 +232,4 @@ def extract_attributes(
                     )
                 )
 
-    if not use_verifier:
-        return instances
-
-    from digital_footprint.verifier import VERIFIED_TYPES, verify
-
-    captions = {
-        str(post.get("post_id", "unknown")): post.get("caption_text") or ""
-        for post in posts
-    }
-    filtered: list[dict[str, Any]] = []
-    for record in instances:
-        kind = record["attribute_type"]
-        if kind not in VERIFIED_TYPES:
-            filtered.append(record)
-            continue
-        caption_text = captions.get(str(record["source_post_id"]), "")
-        if min_confidence is None:
-            result = verify(caption_text, kind, record["evidence_text"])
-        else:
-            result = verify(
-                caption_text,
-                kind,
-                record["evidence_text"],
-                min_confidence=min_confidence,
-            )
-        if not result["keep"]:
-            continue
-        kept = dict(record)
-        kept["confidence"] = float(result["confidence"])
-        filtered.append(kept)
-    return filtered
+    return instances

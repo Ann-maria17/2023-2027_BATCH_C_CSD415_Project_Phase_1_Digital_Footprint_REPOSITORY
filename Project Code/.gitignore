@@ -9,3 +9,5 @@ output/*
 !output/.gitkeep
 ```output/
 httpx2
+__pycache__/
+*.pyc
