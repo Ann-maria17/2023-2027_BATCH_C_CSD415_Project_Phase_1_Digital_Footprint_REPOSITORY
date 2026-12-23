@@ -4,6 +4,7 @@
 Usage:
     python scripts/eval_classifier.py
     python scripts/eval_classifier.py --data tests/data/eval_captions.jsonl
+    python scripts/eval_classifier.py --data tests/data/eval_captions_v2.jsonl --split dev
 """
 
 from __future__ import annotations
@@ -130,6 +131,12 @@ def main() -> int:
         default=DEFAULT_DATA,
         help="JSONL labelled captions",
     )
+    parser.add_argument(
+        "--split",
+        choices=("dev", "test", "all"),
+        default="all",
+        help="Evaluate only rows from this split (default: all)",
+    )
     args = parser.parse_args()
 
     try:
@@ -143,6 +150,9 @@ def main() -> int:
     except Exception as exc:
         print(f"Could not read {args.data}: {exc}", file=sys.stderr)
         return 1
+
+    if args.split != "all":
+        cases = [case for case in cases if case.get("split") == args.split]
 
     counts: dict[str, dict[str, int]] = {
         name: {"tp": 0, "fp": 0, "fn": 0} for name in list(TYPES) + ["overall"]
