@@ -38,14 +38,16 @@ def test_results_page_plain_cards_for_flagged_posts() -> None:
         )
     assert response.status_code == 200
     html = response.text
-    assert "posts need changes" in html
+    assert "posts contain potentially sensitive information" in html
     assert "Technical view" not in html
     assert "Sensitivity" not in html
     assert RAW_EMAIL not in html
     assert RAW_PHONE not in html
     assert "90000 00000" not in html
 
-    count_match = re.search(r"(\d+) posts need changes", html)
+    count_match = re.search(
+        r"(\d+) posts contain potentially sensitive information", html
+    )
     assert count_match
     expected = int(count_match.group(1))
     assert html.count('class="post-card"') == expected

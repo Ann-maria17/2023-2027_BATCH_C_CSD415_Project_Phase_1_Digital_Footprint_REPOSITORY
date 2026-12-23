@@ -1,0 +1,32 @@
+{"id": "e001", "caption": "Coffee with Anu after class.", "expected": [{"type": "person", "text": "Anu"}], "note": "true positive: PERSON name in a short caption"}
+{"id": "e002", "caption": "email me at nina.rao@example.com if you want the notes", "expected": [{"type": "email", "text": "nina.rao@example.com"}], "note": "true positive: explicit email address"}
+{"id": "e003", "caption": "call me on +91 98765 43210 tonight", "expected": [{"type": "phone", "text": "+91 98765 43210"}], "note": "true positive: international phone number"}
+{"id": "e004", "caption": "Sunset from the rooftop.", "expected": [{"type": "address", "text": "12 Baker Street"}], "location_tag": "12 Baker Street", "note": "true positive: export location tag scored as address"}
+{"id": "e005", "caption": "Weekend in Lisbon with the cousins.", "expected": [{"type": "gpe_loc", "text": "Lisbon"}], "note": "true positive: city name as GPE"}
+{"id": "e006", "caption": "so proud of my girlfriend for finishing the race", "expected": [{"type": "relationship", "text": "girlfriend"}], "note": "true positive: relationship keyword"}
+{"id": "e007", "caption": "We got married in May and I still cannot believe it.", "expected": [{"type": "relationship", "text": "married"}], "note": "true positive: married as relationship status"}
+{"id": "e008", "caption": "Lighting diyas; I am hindu and this festival is everything.", "expected": [{"type": "religious", "text": "hindu"}], "note": "true positive: religious affiliation keyword"}
+{"id": "e009", "caption": "I voted for the independent on purpose this time.", "expected": [{"type": "political", "text": "voted for"}], "note": "true positive: political keyword voted for"}
+{"id": "e010", "caption": "Day one: intern at River Labs and already lost in the kitchen.", "expected": [{"type": "workplace", "text": "intern at"}], "note": "true positive: workplace phrase intern at"}
+{"id": "e011", "caption": "Priya works at Northwind now, bring cake on Friday.", "expected": [{"type": "person", "text": "Priya"}, {"type": "workplace", "text": "works at"}], "note": "true positive: person plus workplace in one caption"}
+{"id": "e012", "caption": "bible verse of the day on my story", "expected": [{"type": "religious", "text": "bible verse"}], "note": "true positive: religious phrase bible verse"}
+{"id": "e013", "caption": "Too left-wing for this group chat apparently.", "expected": [{"type": "political", "text": "left-wing"}], "note": "true positive: political stance keyword"}
+{"id": "e014", "caption": "Meet us by the mosque after sunset.", "expected": [{"type": "religious", "text": "mosque"}], "note": "true positive: religious place keyword"}
+{"id": "e015", "caption": "in a relationship and not taking questions", "expected": [{"type": "relationship", "text": "in a relationship"}], "note": "true positive: relationship phrase"}
+{"id": "e016", "caption": "orange mug on my desk", "expected": [], "note": "hard negative: desk/mug look like work context but no workplace phrase"}
+{"id": "e017", "caption": "this template is great", "expected": [], "note": "hard negative: generic praise with no personal attribute"}
+{"id": "e018", "caption": "church choir was loud", "expected": [], "note": "hard negative: church as venue/noise, not affiliation"}
+{"id": "e019", "caption": "husband material", "expected": [], "note": "hard negative: idiom, not stating a spouse"}
+{"id": "e020", "caption": "my phone is 98% charged", "expected": [], "note": "hard negative: the word phone and digits, not a phone number"}
+{"id": "e021", "caption": "Apple event today", "expected": [], "note": "hard negative: brand/event, not a workplace or person"}
+{"id": "e022", "caption": "Jordan shoes", "expected": [], "note": "hard negative: product name that can look like a PERSON"}
+{"id": "e023", "caption": "email me later with the file", "expected": [], "note": "hard negative: the word email, no address"}
+{"id": "e024", "caption": "liberal arts open day was packed", "expected": [], "note": "hard negative: liberal as college type, not politics"}
+{"id": "e025", "caption": "temple run high score finally beaten", "expected": [], "note": "hard negative: game title containing temple"}
+{"id": "e026", "caption": "dating app screenshots for the meme", "expected": [], "note": "hard negative: dating as product category, not status"}
+{"id": "e027", "caption": "engaged the clutch too fast again", "expected": [], "note": "hard negative: engaged as a verb, not engagement"}
+{"id": "e028", "caption": "single origin coffee hits different", "expected": [], "note": "hard negative: single as coffee term, not relationship"}
+{"id": "e029", "caption": "call me maybe after the show", "expected": [], "note": "hard negative: call me with no number"}
+{"id": "e030", "caption": "I work from the kitchen table today", "expected": [], "note": "hard negative: work-from-home without workplace keywords"}
+{"id": "e031", "caption": "battery 100% and still tired", "expected": [], "note": "hard negative: numbers that must not be phones"}
+{"id": "e032", "caption": "Congress passed the weather bill joke", "expected": [], "note": "hard negative: Congress alone, not congress party"}
