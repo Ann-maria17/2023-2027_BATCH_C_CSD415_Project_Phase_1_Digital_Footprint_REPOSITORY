@@ -10,16 +10,13 @@ from digital_footprint.display import (
     SOURCE_LABELS,
     also_found_line,
     caption_snippet_html,
-    exposure_label,
     friendly_date,
     highlight_preview,
     mask_evidence,
     mask_text,
     headline_attributes,
     post_headline,
-    post_title,
     post_urgency,
-    sensitivity_label,
     where_to_find,
 )
 
@@ -32,20 +29,6 @@ def test_attribute_and_source_labels() -> None:
     assert SOURCE_LABELS["profile_photos"] == "Profile photo"
     assert SOURCE_LABELS["stories"] == "Story"
     assert SOURCE_LABELS["comments"] == "Comment"
-
-
-def test_sensitivity_label_boundaries() -> None:
-    assert sensitivity_label(0.39) == "Low"
-    assert sensitivity_label(0.4) == "Medium"
-    assert sensitivity_label(0.69) == "Medium"
-    assert sensitivity_label(0.7) == "High"
-
-
-def test_exposure_label_levels() -> None:
-    assert exposure_label(1) == "Only you"
-    assert exposure_label(2) == "Friends only"
-    assert exposure_label(3) == "Friends of friends"
-    assert exposure_label(4) == "Anyone can see it"
 
 
 def test_mask_evidence_email_and_phone() -> None:
@@ -77,12 +60,6 @@ def test_friendly_date_formats() -> None:
     assert friendly_date("Mar 12, 2024 3:45 pm") == "12 Mar 2024, 3:45 pm"
     assert friendly_date("not a date at all") is None
     assert friendly_date(None) is None
-
-
-def test_post_title_with_and_without_date() -> None:
-    assert post_title("posts", "12 Mar 2024", 1, 10) == "Post, 12 Mar 2024"
-    assert post_title("stories", "3 May 2024", 2, 8) == "Story, 3 May 2024"
-    assert post_title("posts", None, 4, 12) == "Post 4 of 12 in this export"
 
 
 def test_highlight_preview_escapes_html_and_wraps_matches() -> None:

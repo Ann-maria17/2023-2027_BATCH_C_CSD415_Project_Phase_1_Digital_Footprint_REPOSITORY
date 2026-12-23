@@ -89,12 +89,6 @@ _MONTHS = (
     "Dec",
 )
 
-_EXPOSURE_LABELS = {
-    4: "Anyone can see it",
-    3: "Friends of friends",
-    2: "Friends only",
-    1: "Only you",
-}
 
 
 def _humanize(key: Any) -> str:
@@ -117,28 +111,6 @@ def source_label(key: Any) -> str:
     if key in SOURCE_LABELS:
         return SOURCE_LABELS[key]
     return _humanize(key)
-
-
-def sensitivity_label(weight: Any) -> str:
-    """Map a Table 2 weight to High / Medium / Low."""
-    try:
-        value = float(weight)
-    except (TypeError, ValueError):
-        return "Low"
-    if value >= 0.7:
-        return "High"
-    if value >= 0.4:
-        return "Medium"
-    return "Low"
-
-
-def exposure_label(accessibility: Any) -> str:
-    """Map a 1–4 accessibility value to who can see the content."""
-    try:
-        level = int(round(float(accessibility)))
-    except (TypeError, ValueError):
-        return _humanize(accessibility)
-    return _EXPOSURE_LABELS.get(level, _humanize(accessibility))
 
 
 def mask_evidence(attribute_type: Any, text: Any) -> str:
@@ -285,24 +257,6 @@ def friendly_date(timestamp: Any) -> str | None:
         return None
 
 
-def post_title(
-    source: Any,
-    display_date: Any,
-    index: Any,
-    total: Any,
-) -> str:
-    """Build a short identifiable title for a flagged post."""
-    label = source_label(source)
-    if display_date:
-        return f"{label}, {display_date}"
-    try:
-        index_n = int(index)
-        total_n = int(total)
-    except (TypeError, ValueError):
-        index_n, total_n = 1, 1
-    return f"{label} {index_n} of {total_n} in this export"
-
-
 def preview_caption(text: Any, limit: int = 120) -> str | None:
     """Collapse whitespace and return the first `limit` characters, or None."""
     if text is None:
@@ -373,28 +327,6 @@ def source_ordinals(
         seen[source] = seen.get(source, 0) + 1
         ordinals[post_id] = (seen[source], totals[source])
     return ordinals
-
-
-def evidence_snippets(evidence: Any, limit: int = 5, width: int = 60) -> list[str]:
-    """Masked, truncated evidence strings for a post card."""
-    snippets: list[str] = []
-    try:
-        items = list(evidence or [])
-    except TypeError:
-        return snippets
-    for item in items[:limit]:
-        if isinstance(item, dict):
-            raw = item.get("evidence_text", "")
-            kind = item.get("attribute_type") or item.get("attribute")
-        else:
-            raw = item
-            kind = None
-        text = mask_evidence(kind, raw) if kind in {"email", "phone"} else mask_text(raw)
-        if len(text) > width:
-            text = text[:width] + "..."
-        if text:
-            snippets.append(text)
-    return snippets
 
 
 def attribute_urgency(attribute: Any) -> str:
