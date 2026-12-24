@@ -13,6 +13,31 @@ SENSITIVITY_WEIGHTS = {
     "workplace": 0.45,
 }
 
+# Zero-shot hypothesis wording for the optional model classifier.
+# Edit these sentences to change what the model is asked.
+HYPOTHESES = {
+    "relationship": (
+        "The writer mentions their own boyfriend, girlfriend, fiancé, husband or wife, "
+        "or says they are single, engaged or married."
+    ),
+    "religious": "The writer says they follow or practise a religion.",
+    "political": "The writer states their own political views or who they vote for.",
+    "workplace": "The writer names their own employer, job or workplace.",
+}
+
+# Method used for each type by scripts/eval_classifier.py --classifier hybrid.
+METHOD_BY_TYPE = {
+    "email": "rules",
+    "phone": "rules",
+    "address": "rules",
+    "relationship": "rules",
+    "workplace": "rules",
+    "person": "models",
+    "gpe_loc": "models",
+    "political": "models",
+    "religious": "models",
+}
+
 # Optional model classifier settings (used only by scripts/eval_classifier.py --classifier models).
 MODEL_THRESHOLDS = {
     "relationship": 0.7,

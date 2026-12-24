@@ -50,6 +50,9 @@
     <p class="pds-note">
       This is an estimate to help you decide what to review, not a verdict.
     </p>
+    <p class="pds-note method-note">
+      {% if method_used == "hybrid" %}These results used the models and the rules.{% else %}These results used only the rules.{% endif %}
+    </p>
   </section>
 
   <div class="filters" role="group" aria-label="Filter posts">

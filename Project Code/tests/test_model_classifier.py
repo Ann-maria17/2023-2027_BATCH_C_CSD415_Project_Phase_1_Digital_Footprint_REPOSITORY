@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from digital_footprint import model_classifier
-from digital_footprint.config import MODEL_THRESHOLDS
+from digital_footprint import config, extraction, model_classifier
+from digital_footprint.config import METHOD_BY_TYPE, MODEL_THRESHOLDS
 
 ROOT = Path(__file__).resolve().parents[1]
 EVAL_PATH = ROOT / "scripts" / "eval_classifier.py"
@@ -373,3 +373,108 @@ def test_compare_table_prints_all_variants(monkeypatch, capsys, tmp_path) -> Non
     for variant in ("rules", "models", "both", "either"):
         assert f"{variant} F1" in out
     assert "overall" in out
+
+
+def test_cache_key_changes_with_hypothesis_wording(mocked, monkeypatch) -> None:
+    setup, _ = mocked
+    nli, _ner = setup(scores={"relationship": 0.9})
+    caption = "I am married"
+
+    model_classifier.classify(caption)
+    assert len(nli.calls) == 1
+
+    monkeypatch.setitem(
+        config.HYPOTHESES,
+        "relationship",
+        "The writer says they have a partner.",
+    )
+    model_classifier.classify(caption)
+    assert len(nli.calls) == 2
+
+
+def test_hybrid_takes_each_type_from_its_method() -> None:
+    eval_module = _load_eval_module()
+    assert METHOD_BY_TYPE["relationship"] == "rules"
+    assert METHOD_BY_TYPE["person"] == "models"
+    assert METHOD_BY_TYPE["political"] == "models"
+    case = {"id": "c1", "caption": "cap", "expected": [], "note": ""}
+    rules_detections = [
+        {"attribute_type": "relationship", "evidence_text": "from-rules"},
+        {"attribute_type": "person", "evidence_text": "rules-person"},
+        {"attribute_type": "political", "evidence_text": "rules-politics"},
+    ]
+    models_detections = [
+        {"attribute_type": "relationship", "evidence_text": "models-relationship"},
+        {"attribute_type": "person", "evidence_text": "from-models"},
+        {"attribute_type": "email", "evidence_text": "models-email"},
+    ]
+    hybrid = eval_module.detect_hybrid(
+        case,
+        lambda _case: rules_detections,
+        lambda _case: models_detections,
+        METHOD_BY_TYPE,
+    )
+    assert hybrid == [
+        {"attribute_type": "relationship", "evidence_text": "from-rules"},
+        {"attribute_type": "person", "evidence_text": "from-models"},
+    ]
+
+
+def test_hybrid_cli_prints_mistakes(monkeypatch, capsys, tmp_path) -> None:
+    eval_module = _load_eval_module()
+    data = tmp_path / "cases.jsonl"
+    row = {
+        "id": "c1",
+        "caption": "I am married",
+        "expected": [{"type": "relationship", "text": "I am married"}],
+        "note": "tiny",
+    }
+    data.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    monkeypatch.setattr(
+        extraction,
+        "extract_attributes",
+        lambda posts: [
+            {
+                "attribute_type": "relationship",
+                "evidence_text": "I am married",
+                "source_post_id": "c1",
+            },
+            {
+                "attribute_type": "person",
+                "evidence_text": "rules-person",
+                "source_post_id": "c1",
+            },
+        ],
+    )
+
+    def fake_classify(caption, **kwargs):
+        return [
+            {"type": "relationship", "text": caption, "confidence": 0.9},
+            {"type": "political", "text": caption, "confidence": 0.9},
+        ]
+
+    monkeypatch.setattr(model_classifier, "classify", fake_classify)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "eval_classifier.py",
+            "--classifier",
+            "hybrid",
+            "--level",
+            "caption",
+            "--nli-threshold",
+            "0.6",
+            "--data",
+            str(data),
+        ],
+    )
+    assert eval_module.main() == 0
+    out = capsys.readouterr().out
+    # Person comes from models, but the fake model did not return it.
+    assert "\tperson\t" not in out
+    # Political comes from models, so the model detection counts.
+    assert "FP c1\tI am married\tpolitical\tpredicted\ttiny" in out
+    # Relationship comes from rules, so it is a true positive.
+    assert "\trelationship\t" not in out
+    assert "Mistakes" in out

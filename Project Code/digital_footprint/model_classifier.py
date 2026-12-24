@@ -1,6 +1,7 @@
 """Optional model-based caption classifier for evaluation.
 
-Not used by the web app or by extract_attributes. Models load lazily and once.
+Used by scripts/eval_classifier.py (cached) and safe for the web app with
+use_cache=False. Models load lazily and once.
 """
 
 from __future__ import annotations
@@ -11,19 +12,15 @@ import re
 from pathlib import Path
 from typing import Any
 
+from digital_footprint import config
 from digital_footprint.config import MODEL_THRESHOLDS, NER_MIN_SCORE
 from digital_footprint.extraction import EMAIL_PATTERN, find_phones
 
 DEFAULT_NLI_MODEL = "facebook/bart-large-mnli"
 DEFAULT_NER_MODEL = "dslim/bert-base-NER"
 
-HYPOTHESES = {
-    "relationship": "The writer says they are in a relationship, engaged, married or divorced.",
-    "religious": "The writer says they follow or practise a religion.",
-    "political": "The writer states their own political views or who they vote for.",
-    "workplace": "The writer says where they work or study.",
-}
-HYPOTHESIS_TO_TYPE = {text: kind for kind, text in HYPOTHESES.items()}
+# Alias for callers that read this module. Wording lives in config.HYPOTHESES.
+HYPOTHESES = config.HYPOTHESES
 
 NER_LABELS = {"PER": "person", "LOC": "gpe_loc"}
 
@@ -31,7 +28,12 @@ CACHE_PATH = Path(__file__).resolve().parents[1] / "output" / "model_cache.jsonl
 
 _NLI: Any = None
 _NER: Any = None
-_CACHE: dict[tuple[str, str, str], dict[str, Any]] | None = None
+_CACHE: dict[tuple[Any, ...], dict[str, Any]] | None = None
+
+
+def _hypotheses_key() -> str:
+    """Stable text of the current hypothesis wording, used in the cache key."""
+    return json.dumps(config.HYPOTHESES, sort_keys=True, ensure_ascii=False)
 
 
 def _nli_model_name() -> str:
@@ -94,6 +96,7 @@ def _load_cache() -> dict[tuple[str, str, str], dict[str, Any]]:
                     key = (
                         row.get("nli_model"),
                         row.get("ner_model"),
+                        row.get("hypotheses"),
                         row.get("caption"),
                     )
                     _CACHE[key] = {
@@ -106,7 +109,11 @@ def _load_cache() -> dict[tuple[str, str, str], dict[str, Any]]:
 
 
 def _write_cache(
-    nli_model: str, ner_model: str, caption: str, entry: dict[str, Any]
+    nli_model: str,
+    ner_model: str,
+    hypotheses_key: str,
+    caption: str,
+    entry: dict[str, Any],
 ) -> None:
     try:
         CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -116,6 +123,7 @@ def _write_cache(
                     {
                         "nli_model": nli_model,
                         "ner_model": ner_model,
+                        "hypotheses": hypotheses_key,
                         "caption": caption,
                         "nli_scores": entry["nli_scores"],
                         "ner": entry["ner"],
@@ -128,28 +136,39 @@ def _write_cache(
         pass
 
 
-def _get_raw(caption: str) -> dict[str, Any]:
+def _get_raw(caption: str, use_cache: bool = True) -> dict[str, Any]:
     nli_model = _nli_model_name()
     ner_model = _ner_model_name()
-    cache = _load_cache()
-    key = (nli_model, ner_model, caption)
+    hypotheses = config.HYPOTHESES
+    hypotheses_key = _hypotheses_key()
+    if not use_cache:
+        # Never read or write captions on disk. Ask only about the types the
+        # hybrid takes from the models; multi_label scores are independent.
+        hypotheses = {
+            kind: sentence
+            for kind, sentence in hypotheses.items()
+            if config.METHOD_BY_TYPE.get(kind) == "models"
+        }
+    cache = _load_cache() if use_cache else {}
+    key = (nli_model, ner_model, hypotheses_key, caption)
     if key in cache:
         return cache[key]
 
     nli_result = _get_nli()(
         caption,
-        candidate_labels=list(HYPOTHESES.values()),
+        candidate_labels=list(hypotheses.values()),
         multi_label=True,
         hypothesis_template="{}",
     )
     if isinstance(nli_result, list):
         nli_result = nli_result[0] if nli_result else {}
+    label_to_type = {sentence: kind for kind, sentence in hypotheses.items()}
     nli_scores: dict[str, float] = {}
     for label, score in zip(
         nli_result.get("labels") or [], nli_result.get("scores") or []
     ):
-        kind = HYPOTHESIS_TO_TYPE.get(label)
-        if kind is None and label in HYPOTHESES:
+        kind = label_to_type.get(label)
+        if kind is None and label in hypotheses:
             kind = label
         if kind is not None:
             nli_scores[kind] = float(score)
@@ -165,8 +184,9 @@ def _get_raw(caption: str) -> dict[str, Any]:
         )
 
     entry = {"nli_scores": nli_scores, "ner": raw_entities}
-    cache[key] = entry
-    _write_cache(nli_model, ner_model, caption, entry)
+    if use_cache:
+        cache[key] = entry
+        _write_cache(nli_model, ner_model, hypotheses_key, caption, entry)
     return entry
 
 
@@ -175,6 +195,7 @@ def classify(
     *,
     location_tag: str | None = None,
     thresholds: dict[str, float] | None = None,
+    use_cache: bool = True,
 ) -> list[dict[str, Any]]:
     """Classify one caption. Returns a list of {type, text, confidence}."""
     findings: list[dict[str, Any]] = []
@@ -192,10 +213,10 @@ def classify(
     if not text:
         return findings
 
-    raw = _get_raw(text)
+    raw = _get_raw(text, use_cache=use_cache)
 
     evidence = text.strip()[:80]
-    for kind in HYPOTHESES:
+    for kind in config.HYPOTHESES:
         score = raw["nli_scores"].get(kind)
         if score is None:
             continue

@@ -8,6 +8,7 @@ Usage:
     python scripts/eval_classifier.py --classifier models --level caption
     python scripts/eval_classifier.py --classifier models --sweep-threshold
     python scripts/eval_classifier.py --compare --nli-threshold 0.6
+    python scripts/eval_classifier.py --classifier hybrid --level caption
 """
 
 from __future__ import annotations
@@ -373,6 +374,27 @@ def detect_with_models(case: dict, thresholds: dict[str, float], classifier) -> 
     ]
 
 
+def detect_hybrid(
+    case: dict, rules_detect, models_detect, method_by_type: dict[str, str]
+) -> list[dict]:
+    """Keep each type from the method named in METHOD_BY_TYPE."""
+    methods = set(method_by_type.values())
+    detections: list[dict] = []
+    if "rules" in methods:
+        detections.extend(
+            pred
+            for pred in rules_detect(case)
+            if method_by_type.get(pred.get("attribute_type")) == "rules"
+        )
+    if "models" in methods:
+        detections.extend(
+            pred
+            for pred in models_detect(case)
+            if method_by_type.get(pred.get("attribute_type")) == "models"
+        )
+    return detections
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -389,9 +411,12 @@ def main() -> int:
     )
     parser.add_argument(
         "--classifier",
-        choices=("rules", "models"),
+        choices=("rules", "models", "hybrid"),
         default="rules",
-        help="rules: keyword and spaCy extractor (default); models: optional model classifier",
+        help=(
+            "rules: keyword and spaCy extractor (default); models: optional model classifier; "
+            "hybrid: method per type from config.METHOD_BY_TYPE"
+        ),
     )
     parser.add_argument(
         "--threshold",
@@ -445,15 +470,15 @@ def main() -> int:
         overrides = parse_thresholds(args.threshold)
     except ValueError as exc:
         parser.error(str(exc))
-    uses_models = args.classifier == "models" or args.compare
+    uses_models = args.classifier in ("models", "hybrid") or args.compare
     if overrides and not uses_models:
-        parser.error("--threshold needs --classifier models or --compare")
+        parser.error("--threshold needs --classifier models, hybrid or --compare")
     if args.nli_threshold is not None and not uses_models:
-        parser.error("--nli-threshold needs --classifier models or --compare")
+        parser.error("--nli-threshold needs --classifier models, hybrid or --compare")
     if args.sweep_threshold and args.classifier != "models":
         parser.error("--sweep-threshold needs --classifier models")
 
-    if args.classifier == "rules" or args.compare:
+    if args.classifier in ("rules", "hybrid") or args.compare:
         try:
             from digital_footprint.extraction import extract_attributes
         except Exception as exc:
@@ -462,7 +487,11 @@ def main() -> int:
     if uses_models:
         try:
             from digital_footprint import model_classifier
-            from digital_footprint.config import MODEL_THRESHOLDS
+            from digital_footprint.config import (
+                HYPOTHESES,
+                METHOD_BY_TYPE,
+                MODEL_THRESHOLDS,
+            )
         except Exception as exc:
             print(f"Could not import model classifier: {exc}", file=sys.stderr)
             return 1
@@ -480,7 +509,7 @@ def main() -> int:
         if args.compare:
             base = build_model_thresholds(
                 MODEL_THRESHOLDS,
-                model_classifier.HYPOTHESES,
+                HYPOTHESES,
                 args.nli_threshold,
                 overrides,
             )
@@ -498,10 +527,28 @@ def main() -> int:
         if args.classifier == "rules":
             def detect(case: dict) -> list[dict]:
                 return extract_attributes([as_post(case)])
+        elif args.classifier == "hybrid":
+            base = build_model_thresholds(
+                MODEL_THRESHOLDS,
+                HYPOTHESES,
+                args.nli_threshold,
+                overrides,
+            )
+
+            def hybrid_rules(case: dict) -> list[dict]:
+                return extract_attributes([as_post(case)])
+
+            def hybrid_models(case: dict) -> list[dict]:
+                return detect_with_models(case, base, model_classifier)
+
+            def detect(case: dict) -> list[dict]:
+                return detect_hybrid(
+                    case, hybrid_rules, hybrid_models, METHOD_BY_TYPE
+                )
         else:
             base = build_model_thresholds(
                 MODEL_THRESHOLDS,
-                model_classifier.HYPOTHESES,
+                HYPOTHESES,
                 args.nli_threshold,
                 overrides,
             )
@@ -510,7 +557,7 @@ def main() -> int:
                 rows: list[tuple[float, dict[str, dict[str, int]]]] = []
                 for value in SWEEP_THRESHOLDS:
                     thresholds = dict(base)
-                    for kind in model_classifier.HYPOTHESES:
+                    for kind in HYPOTHESES:
                         thresholds[kind] = value
                     counts, _mistakes = score_cases(
                         cases,

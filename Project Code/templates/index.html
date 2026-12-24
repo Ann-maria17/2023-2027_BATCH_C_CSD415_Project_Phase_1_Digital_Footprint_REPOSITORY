@@ -43,6 +43,8 @@
           <p class="dropzone__progress" id="progress-text" aria-live="polite">
             Reading your export…
           </p>
+          <progress id="progress-bar" max="1" value="0" hidden></progress>
+          <p class="error" id="scan-error" role="alert" hidden></p>
         </div>
       </div>
       <p class="dropzone__actions" id="selected-actions" hidden>
@@ -54,8 +56,8 @@
     </div>
 
     <p class="trust">
-      The zip is processed once in memory to compute this score. It is not
-      stored, and it is discarded when the response is sent.
+      The zip is deleted after reading. Results stay in memory only until
+      they are shown to you.
     </p>
 
     <fieldset class="visibility">
@@ -95,12 +97,8 @@
       var processing = zone.querySelector(".dropzone__processing");
       var progress = document.getElementById("progress-text");
       var submitBtn = document.getElementById("submit-btn");
-      var messages = [
-        "Reading your export…",
-        "Extracting attributes…",
-        "Scoring attributes…",
-      ];
-      var timer = null;
+      var progressBar = document.getElementById("progress-bar");
+      var scanError = document.getElementById("scan-error");
 
       function setState(state) {
         zone.dataset.state = state;
@@ -148,22 +146,74 @@
         input.focus();
       });
 
-      form.addEventListener("submit", function () {
+      function resetOnError(message) {
+        scanError.textContent = message;
+        scanError.hidden = false;
+        progressBar.hidden = true;
+        submitBtn.disabled = false;
+        if (input.files && input.files[0]) {
+          setState("selected");
+        } else {
+          setState("idle");
+        }
+      }
+
+      function pollJob(jobId) {
+        fetch("/progress/" + jobId)
+          .then(function (response) {
+            return response.json();
+          })
+          .then(function (info) {
+            if (info.error) {
+              resetOnError(info.error);
+              return;
+            }
+            if (info.finished) {
+              window.location.href = "/results/" + jobId;
+              return;
+            }
+            if (info.done > 0) {
+              progress.textContent =
+                info.done + " of " + info.total + " captions checked";
+              progressBar.max = Math.max(1, info.total);
+              progressBar.value = info.done;
+              progressBar.hidden = false;
+            }
+            window.setTimeout(function () {
+              pollJob(jobId);
+            }, 1000);
+          })
+          .catch(function () {
+            resetOnError("Could not score this export.");
+          });
+      }
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
         if (!input.files || !input.files[0]) {
           return;
         }
+        scanError.hidden = true;
         setState("processing");
         submitBtn.disabled = true;
-        var i = 0;
-        progress.textContent = messages[0];
-        timer = window.setInterval(function () {
-          i = Math.min(i + 1, messages.length - 1);
-          progress.textContent = messages[i];
-          if (i === messages.length - 1 && timer) {
-            window.clearInterval(timer);
-            timer = null;
-          }
-        }, 1200);
+        progress.textContent = "Loading models…";
+        progressBar.hidden = true;
+        fetch("/scan", { method: "POST", body: new FormData(form) })
+          .then(function (response) {
+            return response.json().then(function (body) {
+              return { ok: response.ok, body: body };
+            });
+          })
+          .then(function (result) {
+            if (!result.ok || !result.body.job_id) {
+              resetOnError(result.body.error || "Could not score this export.");
+              return;
+            }
+            pollJob(result.body.job_id);
+          })
+          .catch(function () {
+            resetOnError("Could not score this export.");
+          });
       });
     })();
   </script>
