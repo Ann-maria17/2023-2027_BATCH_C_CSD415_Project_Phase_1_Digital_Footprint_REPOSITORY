@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from digital_footprint import hybrid
+from digital_footprint import hybrid, ocr
 from digital_footprint.display import build_post_cards
 
 ROOT = Path(__file__).resolve().parent
@@ -65,7 +65,11 @@ def _error_page(request: Request, message: str, status_code: int = 400):
 
 
 def _read_posts(export_zip: UploadFile, tmp_path: Path):
-    """Save the upload to tmp_path, read the whitelisted files, parse posts."""
+    """Save the upload to tmp_path, read the whitelisted files, parse posts.
+
+    Images linked from the whitelisted HTML are extracted and OCR'd before
+    this returns. The temporary folder is deleted by the caller after this.
+    """
     from digital_footprint.ingestion import parse_export
     from digital_footprint.safe_zip import extract_whitelisted
 
@@ -87,7 +91,28 @@ def _read_posts(export_zip: UploadFile, tmp_path: Path):
     extract_dir.mkdir()
     # Only whitelisted files are written; messages/inbox are skipped.
     extract_whitelisted(zip_path, extract_dir)
-    return parse_export(extract_dir)
+    posts = parse_export(extract_dir)
+
+    # Extract only images linked from the whitelisted HTML, then OCR them.
+    refs: list[str] = []
+    for post in posts:
+        for ref in post.get("image_refs") or []:
+            if ref not in refs:
+                refs.append(ref)
+    if refs:
+        extract_whitelisted(zip_path, extract_dir, extra_files=refs)
+        root = extract_dir.resolve()
+
+        def path_for_ref(ref: str) -> Path | None:
+            path = (extract_dir / ref).resolve()
+            try:
+                path.relative_to(root)
+            except ValueError:
+                return None
+            return path
+
+        ocr.attach_ocr_text(posts, path_for_ref)
+    return posts
 
 
 def _build_results_context(posts, instances, is_public: bool, method_used: str) -> dict:

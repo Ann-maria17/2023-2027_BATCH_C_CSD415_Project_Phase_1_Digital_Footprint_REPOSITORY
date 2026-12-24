@@ -153,7 +153,11 @@ ACCESSIBILITY_PRIVATE = 2
 SOURCE_ACCESSIBILITY_OVERRIDES: dict[str, int] = {}
 DIFFICULTY_CAPTION_TEXT = 1.0
 MODALITIES = ("caption", "ocr", "object", "scene")
-DIFFICULTY_BY_MODALITY = {"caption": DIFFICULTY_CAPTION_TEXT}  # other modalities added in a later step
+DIFFICULTY_BY_MODALITY = {
+    "caption": DIFFICULTY_CAPTION_TEXT,
+    # TODO: placeholder value for OCR; confirm the real value with the guide.
+    "ocr": 2.0,
+}  # other modalities added in a later step
 AUDIENCE_ACCESSIBILITY: dict[str, int] = {}  # e.g. {"close_friends": 2}; empty for now
 
 # Generalized bell MFs: f(x) = 1 / (1 + |(x - c)/a| ** (2*b)), params (a, b, c).

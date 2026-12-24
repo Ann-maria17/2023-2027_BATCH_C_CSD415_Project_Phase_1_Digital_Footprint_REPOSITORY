@@ -151,15 +151,125 @@ def find_addresses(text: str) -> list[str]:
     return found
 
 
+def _extract_from_text(
+    text: str,
+    *,
+    nlp: Any,
+    post_id: str,
+    timestamp: Any,
+    source: str,
+    audience: str | None,
+    modality: str,
+    location_tag: str | None,
+) -> list[dict[str, Any]]:
+    """Run all caption detectors on one text block."""
+    records: list[dict[str, Any]] = []
+    for address in find_addresses(text):
+        # The location tag may already hold the same address.
+        if location_tag and address.lower() in location_tag.lower():
+            continue
+        records.append(
+            _make_record(
+                "address",
+                address,
+                post_id,
+                timestamp,
+                source,
+                modality=modality,
+                confidence=1.0,
+                audience=audience,
+            )
+        )
+
+    doc = nlp(text)
+    for ent in doc.ents:
+        # en_core_web_sm exposes no per-entity score; confidence is a
+        # placeholder for the later model.
+        if ent.label_ in ("GPE", "LOC"):
+            records.append(
+                _make_record(
+                    "gpe_loc",
+                    ent.text,
+                    post_id,
+                    timestamp,
+                    source,
+                    modality=modality,
+                    confidence=1.0,
+                    audience=audience,
+                )
+            )
+        elif ent.label_ == "PERSON":
+            records.append(
+                _make_record(
+                    "person",
+                    ent.text,
+                    post_id,
+                    timestamp,
+                    source,
+                    modality=modality,
+                    confidence=1.0,
+                    audience=audience,
+                )
+            )
+
+    for match in EMAIL_PATTERN.finditer(text):
+        records.append(
+            _make_record(
+                "email",
+                match.group(),
+                post_id,
+                timestamp,
+                source,
+                modality=modality,
+                confidence=1.0,
+                audience=audience,
+            )
+        )
+
+    for phone in find_phones(text):
+        records.append(
+            _make_record(
+                "phone",
+                phone,
+                post_id,
+                timestamp,
+                source,
+                modality=modality,
+                confidence=1.0,
+                audience=audience,
+            )
+        )
+
+    for attribute_type, keywords in KEYWORD_LISTS.items():
+        for matched_phrase in _match_keywords(text, attribute_type, keywords):
+            records.append(
+                _make_record(
+                    attribute_type,
+                    matched_phrase,
+                    post_id,
+                    timestamp,
+                    source,
+                    modality=modality,
+                    confidence=1.0,
+                    audience=audience,
+                )
+            )
+
+    return records
+
+
 def extract_attributes(
     posts: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """
-    Extract privacy-relevant attributes from post captions.
+    Extract privacy-relevant attributes from post captions and OCR text.
 
     Maps to the base paper's attribute-identification step. Uses spaCy NER
     (GPE/LOC, PERSON), regex (email, phone), keyword classifiers, and
     location tags from export metadata as address evidence.
+
+    OCR text uses modality="ocr" and the same post_id. A finding already made
+    from the caption in the same post is not added again.
 
     Each finding is stored as:
         {attribute_type, evidence_text, source_post_id, timestamp, source,
@@ -174,8 +284,8 @@ def extract_attributes(
         caption = post.get("caption_text") or ""
         source = post.get("source", "unknown")
         audience = post.get("audience")
-
         location_tag = post.get("location_tag")
+
         if location_tag:
             instances.append(
                 _make_record(
@@ -189,92 +299,47 @@ def extract_attributes(
                 )
             )
 
-        if not caption:
-            continue
-
-        for address in find_addresses(caption):
-            # The location tag above may already hold the same address.
-            if location_tag and address.lower() in location_tag.lower():
-                continue
-            instances.append(
-                _make_record(
-                    "address",
-                    address,
-                    post_id,
-                    timestamp,
-                    source,
-                    confidence=1.0,
+        if caption:
+            instances.extend(
+                _extract_from_text(
+                    caption,
+                    nlp=nlp,
+                    post_id=post_id,
+                    timestamp=timestamp,
+                    source=source,
                     audience=audience,
+                    modality="caption",
+                    location_tag=location_tag,
                 )
             )
 
-        doc = nlp(caption)
-        for ent in doc.ents:
-            # en_core_web_sm exposes no per-entity score; confidence is a
-            # placeholder for the later model.
-            if ent.label_ in ("GPE", "LOC"):
-                instances.append(
-                    _make_record(
-                        "gpe_loc",
-                        ent.text,
-                        post_id,
-                        timestamp,
-                        source,
-                        confidence=1.0,
-                        audience=audience,
-                    )
+        ocr_text = post.get("ocr_text") or ""
+        if ocr_text:
+            seen = {
+                (
+                    record["attribute_type"],
+                    str(record.get("evidence_text", "")).strip().casefold(),
                 )
-            elif ent.label_ == "PERSON":
-                instances.append(
-                    _make_record(
-                        "person",
-                        ent.text,
-                        post_id,
-                        timestamp,
-                        source,
-                        confidence=1.0,
-                        audience=audience,
-                    )
+                for record in instances
+                if record.get("source_post_id") == post_id
+            }
+            for record in _extract_from_text(
+                ocr_text,
+                nlp=nlp,
+                post_id=post_id,
+                timestamp=timestamp,
+                source=source,
+                audience=audience,
+                modality="ocr",
+                location_tag=location_tag,
+            ):
+                key = (
+                    record["attribute_type"],
+                    str(record.get("evidence_text", "")).strip().casefold(),
                 )
-
-        for match in EMAIL_PATTERN.finditer(caption):
-            instances.append(
-                _make_record(
-                    "email",
-                    match.group(),
-                    post_id,
-                    timestamp,
-                    source,
-                    confidence=1.0,
-                    audience=audience,
-                )
-            )
-
-        for phone in find_phones(caption):
-            instances.append(
-                _make_record(
-                    "phone",
-                    phone,
-                    post_id,
-                    timestamp,
-                    source,
-                    confidence=1.0,
-                    audience=audience,
-                )
-            )
-
-        for attribute_type, keywords in KEYWORD_LISTS.items():
-            for matched_phrase in _match_keywords(caption, attribute_type, keywords):
-                instances.append(
-                    _make_record(
-                        attribute_type,
-                        matched_phrase,
-                        post_id,
-                        timestamp,
-                        source,
-                        confidence=1.0,
-                        audience=audience,
-                    )
-                )
+                if key in seen:
+                    continue
+                seen.add(key)
+                instances.append(record)
 
     return instances

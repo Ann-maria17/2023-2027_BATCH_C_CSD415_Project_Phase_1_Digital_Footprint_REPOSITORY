@@ -30,6 +30,13 @@ EMAIL = "alex.doe@example.com"
 PHONE = "+91 90000 00000"
 SECRET_DM = "SECRET_DM_TOKEN_DO_NOT_PARSE"
 
+# Real image used for the OCR test post (linked from the post's HTML).
+OCR_IMAGE_PATH = (
+    Path(__file__).resolve().parents[1] / "tests" / "data" / "ocr_test.jpg"
+)
+OCR_IMAGE_MEMBER = "media/ocr_test.jpg"
+OCR_CAPTION = "New flyer on the notice board"
+
 
 @dataclass(frozen=True)
 class Block:
@@ -88,7 +95,7 @@ def _ts(day: int) -> str:
         return f"2024-{3 + (day > 31):02d}-{day - 31 * (day > 31):02d}T12:00:00"
 
 
-def quiet_files() -> dict[str, str]:
+def quiet_files() -> dict[str, str | bytes]:
     captions = [
         "Sunday coffee",
         "new book",
@@ -122,7 +129,7 @@ def quiet_files() -> dict[str, str]:
     }
 
 
-def mixed_files() -> dict[str, str]:
+def mixed_files() -> dict[str, str | bytes]:
     posts = [
         Block("Sunday coffee", _ts(1)),
         Block("new book on the table", _ts(2)),
@@ -168,7 +175,7 @@ def mixed_files() -> dict[str, str]:
     }
 
 
-def heavy_files() -> dict[str, str]:
+def heavy_files() -> dict[str, str | bytes]:
     posts = [
         Block("Alex Doe in Lisbon with my girlfriend", _ts(1), location="Lisbon"),
         Block(f"contact {EMAIL} or {PHONE}", _ts(2), location="Oslo"),
@@ -182,6 +189,7 @@ def heavy_files() -> dict[str, str]:
         Block("Casey Quinn waving in Lisbon", _ts(10)),
         Block("more rainy sketches", _ts(11)),
         Block("Sunday coffee with notes", _ts(12)),
+        Block(OCR_CAPTION, _ts(13), media=OCR_IMAGE_MEMBER),
     ]
     photos = [
         Block(f"profile grin {EMAIL}", _ts(13), location="Oslo"),
@@ -217,12 +225,17 @@ def heavy_files() -> dict[str, str]:
         Block("new book pile", _ts(39)),
         Block("rainy day comment", _ts(40)),
     ]
+    if not OCR_IMAGE_PATH.is_file():
+        raise FileNotFoundError(
+            f"OCR test image is missing: {OCR_IMAGE_PATH}"
+        )
     return {
         POSTS: render_html(posts),
         PROFILE_PHOTOS: render_html(photos, "photo"),
         STORIES: render_html(stories, "story"),
         COMMENTS: render_html(comments, "comment"),
         PERSONAL_INFO: _minimal_html(),
+        OCR_IMAGE_MEMBER: OCR_IMAGE_PATH.read_bytes(),
         MESSAGES: (
             "<html><body>"
             f"<p>{SECRET_DM} inbox dump with {EMAIL} {PHONE}</p>"

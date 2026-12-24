@@ -62,27 +62,38 @@ def run_hybrid(
     try:
         with _MODEL_LOCK:
             for index, post in enumerate(posts, start=1):
-                findings = model_classifier.classify(
-                    post.get("caption_text") or "",
-                    location_tag=post.get("location_tag"),
-                    thresholds=MODEL_SCAN_THRESHOLDS,
-                    use_cache=False,
-                )
-                for finding in findings:
-                    kind = finding.get("type")
-                    if kind not in model_types:
-                        continue
-                    model_records.append(
-                        extraction._make_record(
-                            kind,
-                            finding.get("text") or "",
-                            post.get("post_id", "unknown"),
-                            post.get("timestamp"),
-                            post.get("source", "unknown"),
-                            confidence=float(finding.get("confidence", 1.0)),
-                            audience=post.get("audience"),
-                        )
+                texts = [(post.get("caption_text") or "", "caption")]
+                if post.get("ocr_text"):
+                    texts.append((post["ocr_text"], "ocr"))
+                seen: set[tuple[str, str]] = set()
+                for text, modality in texts:
+                    findings = model_classifier.classify(
+                        text,
+                        location_tag=post.get("location_tag"),
+                        thresholds=MODEL_SCAN_THRESHOLDS,
+                        use_cache=False,
                     )
+                    for finding in findings:
+                        kind = finding.get("type")
+                        if kind not in model_types:
+                            continue
+                        evidence = finding.get("text") or ""
+                        key = (str(kind), str(evidence).strip().casefold())
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        model_records.append(
+                            extraction._make_record(
+                                kind,
+                                evidence,
+                                post.get("post_id", "unknown"),
+                                post.get("timestamp"),
+                                post.get("source", "unknown"),
+                                modality=modality,
+                                confidence=float(finding.get("confidence", 1.0)),
+                                audience=post.get("audience"),
+                            )
+                        )
                 report(index)
     except Exception:
         # Never mix a partial model run with the rules.

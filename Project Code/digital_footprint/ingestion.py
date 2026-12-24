@@ -117,6 +117,43 @@ def _extract_table_fields(block: Tag) -> dict[str, str]:
     return fields
 
 
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def _clean_image_reference(value: str) -> str | None:
+    """Return a safe relative image path from the HTML, or None."""
+    cleaned = value.strip().replace("\\", "/")
+    if not cleaned or cleaned.startswith(("/", "#")):
+        return None
+    if "://" in cleaned or cleaned.lower().startswith(("data:", "javascript:")):
+        return None
+    cleaned = cleaned.split("?", 1)[0].split("#", 1)[0]
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    parts = [part for part in cleaned.split("/") if part]
+    if not parts or ".." in parts:
+        return None
+    if {part.lower() for part in parts} & {"messages", "inbox"}:
+        return None
+    if not cleaned.lower().endswith(IMAGE_EXTENSIONS):
+        return None
+    return "/".join(parts)
+
+
+def _extract_image_references(block: Tag) -> list[str]:
+    """Return all safe image references linked from one post block."""
+    refs: list[str] = []
+    for tag in block.find_all(["a", "img"]):
+        for attr in ("href", "src"):
+            value = tag.get(attr)
+            if not isinstance(value, str):
+                continue
+            ref = _clean_image_reference(value)
+            if ref and ref not in refs:
+                refs.append(ref)
+    return refs
+
+
 def _extract_media_reference(block: Tag) -> str | None:
     """Pull a stable media URI from links/images/videos inside a block."""
     for tag in block.find_all(["a", "img", "video"]):
@@ -199,8 +236,9 @@ def _normalize_post_record(
     caption_text: str,
     location_tag: str | None,
     source: str,
+    image_refs: list[str] | None = None,
 ) -> dict[str, Any]:
-    return {
+    record = {
         "post_id": post_id,
         "timestamp": timestamp,
         "caption_text": caption_text,
@@ -208,6 +246,9 @@ def _normalize_post_record(
         "source": source,
         "audience": None,
     }
+    if image_refs:
+        record["image_refs"] = image_refs
+    return record
 
 
 def _parse_post_blocks(html_path: Path, source: str) -> list[dict[str, Any]]:
@@ -237,6 +278,7 @@ def _parse_post_blocks(html_path: Path, source: str) -> list[dict[str, Any]]:
         timestamp = _extract_timestamp(block, fields)
         location_tag = _extract_location_tag(fields)
         media_ref = _extract_media_reference(block)
+        image_refs = _extract_image_references(block)
         post_id = _make_post_id(media_ref, timestamp, source_file, index, caption_text)
 
         if not caption_text and not location_tag and media_ref is None:
@@ -249,6 +291,7 @@ def _parse_post_blocks(html_path: Path, source: str) -> list[dict[str, Any]]:
                 caption_text=caption_text,
                 location_tag=location_tag,
                 source=source,
+                image_refs=image_refs,
             )
         )
 
