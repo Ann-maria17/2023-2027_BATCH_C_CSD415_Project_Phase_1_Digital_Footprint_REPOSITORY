@@ -20,6 +20,25 @@ _PHONE_CANDIDATE = re.compile(
     r"(?![A-Za-z0-9])"
 )
 
+_STREET = (
+    r"(?:road|rd|street|st|lane|nagar|colony|avenue|drive|grove|court|villa|"
+    r"gardens?|junction|view|row)\b"
+)
+# Words that show a number is a duration or distance, not a house number.
+_NOT_NAME = r"(?!(?:km|kms|hours?|hrs?|mins?|minutes?|days?|more|long)\b)"
+_NUMBERED_ADDRESS = re.compile(
+    r"(?<![\w:.])\d{1,4}[A-Za-z]?(?:/\d+)?,?\s+"
+    r"(?:" + _NOT_NAME + r"[A-Za-z]+\s+){1,3}" + _STREET +
+    r"(?:,\s*(?:[A-Za-z]+\s+){0,2}" + _STREET + r")?",
+    re.IGNORECASE,
+)
+# No number: needs a cue that it is the writer's own home.
+_HOME_ADDRESS = re.compile(
+    r"(?i:\b(?:my (?:house|home|place|flat)|our (?:house|home|place|flat)|"
+    r"i live|we live|i stay|we stay|we're|we are))\b[^.!?]{0,40}?"
+    r"\b((?:[A-Z][A-Za-z]*\s+){1,3}(?i:" + _STREET + r"))"
+)
+
 _NLP: spacy.Language | None = None
 
 
@@ -122,6 +141,16 @@ def find_phones(text: str) -> list[str]:
     return found
 
 
+def find_addresses(text: str) -> list[str]:
+    """Street addresses typed in a caption."""
+    found = [match.group() for match in _NUMBERED_ADDRESS.finditer(text)]
+    for match in _HOME_ADDRESS.finditer(text):
+        street = match.group(1)
+        if not any(street in item for item in found):
+            found.append(street)
+    return found
+
+
 def extract_attributes(
     posts: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
@@ -162,6 +191,22 @@ def extract_attributes(
 
         if not caption:
             continue
+
+        for address in find_addresses(caption):
+            # The location tag above may already hold the same address.
+            if location_tag and address.lower() in location_tag.lower():
+                continue
+            instances.append(
+                _make_record(
+                    "address",
+                    address,
+                    post_id,
+                    timestamp,
+                    source,
+                    confidence=1.0,
+                    audience=audience,
+                )
+            )
 
         doc = nlp(caption)
         for ent in doc.ents:

@@ -14,7 +14,7 @@ from typing import Any
 
 from digital_footprint import config
 from digital_footprint.config import MODEL_THRESHOLDS, NER_MIN_SCORE
-from digital_footprint.extraction import EMAIL_PATTERN, find_phones
+from digital_footprint.extraction import EMAIL_PATTERN, find_addresses, find_phones
 
 DEFAULT_NLI_MODEL = "facebook/bart-large-mnli"
 DEFAULT_NER_MODEL = "dslim/bert-base-NER"
@@ -23,6 +23,7 @@ DEFAULT_NER_MODEL = "dslim/bert-base-NER"
 HYPOTHESES = config.HYPOTHESES
 
 NER_LABELS = {"PER": "person", "LOC": "gpe_loc"}
+STREET_END = re.compile(r"\b(?:road|rd|street|st|lane|avenue)\.?$", re.IGNORECASE)
 
 CACHE_PATH = Path(__file__).resolve().parents[1] / "output" / "model_cache.jsonl"
 
@@ -233,6 +234,11 @@ def classify(
         if float(entity.get("score") or 0.0) < NER_MIN_SCORE:
             continue
         if not re.search(r"[A-Za-z]", word):
+            continue
+        if kind == "gpe_loc" and (
+            STREET_END.search(word.strip())
+            or any(word.lower() in a.lower() for a in find_addresses(text))
+        ):
             continue
         findings.append(
             {"type": kind, "text": word, "confidence": float(entity.get("score") or 0.0)}

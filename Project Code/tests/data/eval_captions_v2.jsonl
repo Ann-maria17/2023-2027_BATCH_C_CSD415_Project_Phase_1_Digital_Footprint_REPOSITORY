@@ -118,3 +118,15 @@
 {"id": "v118", "split": "test", "caption": "battery at 100% and still tired", "expected": [], "note": "numbers that are not a phone"}
 {"id": "v119", "split": "test", "caption": "farmers market was busy this morning", "expected": [], "note": "nothing sensitive"}
 {"id": "v120", "split": "test", "caption": "my sister is in a relationship with a chef, she is happy", "expected": [], "note": "relationship of other people, not the writer"}
+{"id": "v121", "split": "dev", "caption": "come over to 14 Temple Road on saturday", "expected": [{"type": "address", "text": "14 Temple Road"}], "location_tag": "", "note": "typed street address"}
+{"id": "v122", "split": "dev", "caption": "party at my place, 23 Rose Villa, TC Road 🎉", "expected": [{"type": "address", "text": "23 Rose Villa, TC Road"}], "location_tag": "", "note": "typed street address"}
+{"id": "v123", "split": "dev", "caption": "we're the second house on Church Lane", "expected": [{"type": "address", "text": "Church Lane"}], "location_tag": "", "note": "typed street address"}
+{"id": "v124", "split": "dev", "caption": "i live in Sreelakshmi Nagar, drop by", "expected": [{"type": "address", "text": "Sreelakshmi Nagar"}], "location_tag": "", "note": "typed street address"}
+{"id": "v125", "split": "dev", "caption": "new flat! 7b lake view road", "expected": [{"type": "address", "text": "7b lake view road"}], "location_tag": "", "note": "typed street address"}
+{"id": "v126", "split": "dev", "caption": "our house on Mill Junction is finally painted", "expected": [{"type": "address", "text": "Mill Junction"}], "location_tag": "", "note": "typed street address"}
+{"id": "v127", "split": "dev", "caption": "shopping on MG Road all evening", "expected": [], "location_tag": "", "note": "street or word that is not the writer's address"}
+{"id": "v128", "split": "dev", "caption": "3 hour drive and still smiling", "expected": [], "location_tag": "", "note": "street or word that is not the writer's address"}
+{"id": "v129", "split": "dev", "caption": "5 km road run done", "expected": [], "location_tag": "", "note": "street or word that is not the writer's address"}
+{"id": "v130", "split": "dev", "caption": "Church Street is so pretty at night", "expected": [], "location_tag": "", "note": "street or word that is not the writer's address"}
+{"id": "v131", "split": "dev", "caption": "we are stuck in traffic again", "expected": [], "location_tag": "", "note": "street or word that is not the writer's address"}
+{"id": "v132", "split": "dev", "caption": "my home screen needs a new view", "expected": [], "location_tag": "", "note": "street or word that is not the writer's address"}

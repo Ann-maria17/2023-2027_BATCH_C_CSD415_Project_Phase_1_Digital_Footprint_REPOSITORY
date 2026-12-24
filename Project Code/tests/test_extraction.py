@@ -62,3 +62,20 @@ def test_find_phones_rejects_dates_times_and_short_numbers() -> None:
 
 def test_find_phones_skips_email_and_keeps_the_number() -> None:
     assert find_phones("me@x.com 9876543210") == ["9876543210"]
+
+
+def test_find_addresses() -> None:
+    from digital_footprint.extraction import find_addresses
+
+    assert find_addresses('come over to 14 Temple Road on saturday') == ['14 Temple Road']
+    assert find_addresses('party at my place, 23 Rose Villa, TC Road 🎉') == ['23 Rose Villa, TC Road']
+    assert find_addresses("we're the second house on Church Lane") == ['Church Lane']
+    assert find_addresses('i live in Sreelakshmi Nagar, drop by') == ['Sreelakshmi Nagar']
+    assert find_addresses('new flat! 7b lake view road') == ['7b lake view road']
+    assert find_addresses('our house on Mill Junction is finally painted') == ['Mill Junction']
+    assert find_addresses('shopping on MG Road all evening') == []
+    assert find_addresses('3 hour drive and still smiling') == []
+    assert find_addresses('5 km road run done') == []
+    assert find_addresses('Church Street is so pretty at night') == []
+    assert find_addresses('we are stuck in traffic again') == []
+    assert find_addresses('my home screen needs a new view') == []
