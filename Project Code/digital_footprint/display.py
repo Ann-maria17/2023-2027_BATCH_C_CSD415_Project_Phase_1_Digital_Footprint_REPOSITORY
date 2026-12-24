@@ -444,6 +444,14 @@ def _snippet_window(text: str, match_start: int | None, width: int = SNIPPET_WID
     return snippet
 
 
+def caption_full_text(caption: Any) -> str:
+    """Return the full caption with phones and emails masked; 'No caption' if empty."""
+    raw = "" if caption is None else str(caption)
+    if not raw.strip():
+        return "No caption"
+    return mask_text(raw)
+
+
 def caption_snippet_html(
     caption: Any,
     evidence_texts: Any,
@@ -575,6 +583,7 @@ def build_post_cards(post_rows: list[dict[str, Any]] | None) -> list[dict[str, A
                     evidence_texts,
                     row.get("location_tag"),
                 ),
+                "caption_full": caption_full_text(row.get("caption_text")),
                 "file_name": row.get("post_id") or "",
                 "findings": finding_chips(
                     row.get("evidence"),

@@ -161,6 +161,7 @@ def _evidence_item(
 ) -> dict[str, Any]:
     return {
         "post_id": instance["source_post_id"],
+        "attribute_type": instance["attribute_type"],
         "evidence_text": instance["evidence_text"],
         "source": instance["source"],
         "modality": instance["modality"],

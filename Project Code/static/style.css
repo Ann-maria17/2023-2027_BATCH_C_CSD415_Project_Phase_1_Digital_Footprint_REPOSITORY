@@ -685,6 +685,11 @@ body {
   overflow-wrap: anywhere;
 }
 
+.post-card__caption-full {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .post-card__caption mark {
   background: #ffe566;
   color: inherit;

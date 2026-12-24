@@ -39,7 +39,7 @@ class Block:
     media: str | None = None
 
 
-def _post_block(block: Block, index: int) -> str:
+def _post_block(block: Block, index: int, prefix: str) -> str:
     loc_row = ""
     if block.location:
         loc_row = (
@@ -48,7 +48,7 @@ def _post_block(block: Block, index: int) -> str:
             f"<td><div>{html.escape(block.location)}</div></td>"
             "</tr>\n"
         )
-    media = block.media or f"media/fake_{index}.jpg"
+    media = block.media or f"media/{prefix}_{index}.jpg"
     caption = html.escape(block.caption)
     return (
         f'  <div class="pam _a6-g uiBoxWhite">\n'
@@ -69,8 +69,8 @@ def _post_block(block: Block, index: int) -> str:
     )
 
 
-def render_html(blocks: list[Block]) -> str:
-    body = "".join(_post_block(block, index) for index, block in enumerate(blocks))
+def render_html(blocks: list[Block], prefix: str = "fake") -> str:
+    body = "".join(_post_block(block, index, prefix) for index, block in enumerate(blocks))
     return (
         "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\" /></head>\n"
         f"<body><main>\n{body}</main></body></html>\n"
@@ -85,7 +85,7 @@ def _minimal_html() -> str:
 
 
 def _ts(day: int) -> str:
-    return f"2024-03-{day:02d}T12:00:00"
+        return f"2024-{3 + (day > 31):02d}-{day - 31 * (day > 31):02d}T12:00:00"
 
 
 def quiet_files() -> dict[str, str]:
@@ -157,8 +157,8 @@ def mixed_files() -> dict[str, str]:
     return {
         POSTS: render_html(posts),
         PROFILE_PHOTOS: _minimal_html(),
-        STORIES: render_html(stories),
-        COMMENTS: render_html(comments),
+        STORIES: render_html(stories, "story"),
+        COMMENTS: render_html(comments, "comment"),
         PERSONAL_INFO: _minimal_html(),
         MESSAGES: (
             "<html><body>"
@@ -219,9 +219,9 @@ def heavy_files() -> dict[str, str]:
     ]
     return {
         POSTS: render_html(posts),
-        PROFILE_PHOTOS: render_html(photos),
-        STORIES: render_html(stories),
-        COMMENTS: render_html(comments),
+        PROFILE_PHOTOS: render_html(photos, "photo"),
+        STORIES: render_html(stories, "story"),
+        COMMENTS: render_html(comments, "comment"),
         PERSONAL_INFO: _minimal_html(),
         MESSAGES: (
             "<html><body>"
