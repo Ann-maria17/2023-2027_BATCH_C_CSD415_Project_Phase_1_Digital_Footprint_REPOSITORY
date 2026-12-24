@@ -16,8 +16,8 @@ from digital_footprint import config, extraction, model_classifier
 _MODEL_LOCK = threading.Lock()
 
 MODEL_SCAN_THRESHOLDS = {
-    "relationship": 0.9,
-    "religious": 0.9,
+    "relationship": 0.5,
+    "religious": 0.95,
     "political": 0.9,
     "workplace": 0.9,
 }

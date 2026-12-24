@@ -394,7 +394,8 @@ def test_cache_key_changes_with_hypothesis_wording(mocked, monkeypatch) -> None:
 
 def test_hybrid_takes_each_type_from_its_method() -> None:
     eval_module = _load_eval_module()
-    assert METHOD_BY_TYPE["relationship"] == "rules"
+    assert METHOD_BY_TYPE["relationship"] == "models"
+    assert METHOD_BY_TYPE["workplace"] == "rules"
     assert METHOD_BY_TYPE["person"] == "models"
     assert METHOD_BY_TYPE["political"] == "models"
     case = {"id": "c1", "caption": "cap", "expected": [], "note": ""}
@@ -415,7 +416,7 @@ def test_hybrid_takes_each_type_from_its_method() -> None:
         METHOD_BY_TYPE,
     )
     assert hybrid == [
-        {"attribute_type": "relationship", "evidence_text": "from-rules"},
+        {"attribute_type": "relationship", "evidence_text": "models-relationship"},
         {"attribute_type": "person", "evidence_text": "from-models"},
     ]
 
@@ -475,6 +476,6 @@ def test_hybrid_cli_prints_mistakes(monkeypatch, capsys, tmp_path) -> None:
     assert "\tperson\t" not in out
     # Political comes from models, so the model detection counts.
     assert "FP c1\tI am married\tpolitical\tpredicted\ttiny" in out
-    # Relationship comes from rules, so it is a true positive.
+    # Relationship comes from models and matches the expected text, so it is a true positive.
     assert "\trelationship\t" not in out
     assert "Mistakes" in out

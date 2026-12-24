@@ -16,7 +16,7 @@ from digital_footprint import config
 from digital_footprint.config import MODEL_THRESHOLDS, NER_MIN_SCORE
 from digital_footprint.extraction import EMAIL_PATTERN, find_addresses, find_phones
 
-DEFAULT_NLI_MODEL = "facebook/bart-large-mnli"
+DEFAULT_NLI_MODEL = "MoritzLaurer/deberta-v3-base-zeroshot-v2.0"
 DEFAULT_NER_MODEL = "dslim/bert-base-NER"
 
 # Alias for callers that read this module. Wording lives in config.HYPOTHESES.

@@ -30,7 +30,7 @@ METHOD_BY_TYPE = {
     "email": "rules",
     "phone": "rules",
     "address": "rules",
-    "relationship": "rules",
+    "relationship": "models",
     "workplace": "rules",
     "person": "models",
     "gpe_loc": "models",

@@ -87,12 +87,13 @@ def test_hybrid_type_selection_and_use_cache_false(monkeypatch) -> None:
     assert len(calls) == 1
     assert calls[0]["use_cache"] is False
     assert calls[0]["location_tag"] == "Paris"
-    for kind in ("relationship", "religious", "political", "workplace"):
-        assert calls[0]["thresholds"][kind] == 0.9
+    assert calls[0]["thresholds"]["relationship"] == 0.5
+    assert calls[0]["thresholds"]["religious"] == 0.95
+    assert calls[0]["thresholds"]["political"] == 0.9
 
     found = [(r["attribute_type"], r["evidence_text"]) for r in records]
-    assert ("relationship", "married") in found
-    assert ("relationship", "models-rel") not in found
+    assert ("relationship", "married") not in found
+    assert ("relationship", "models-rel") in found
     assert ("person", "Alice") in found
     assert ("person", "rules-person") not in found
     assert ("gpe_loc", "Berlin") in found
