@@ -45,10 +45,17 @@ def run_hybrid(
     rule_types = {
         kind for kind, method in method_by_type.items() if method == "rules"
     }
+    zero_shot_types = set(config.HYPOTHESES)
     combined = [
         record
         for record in rules_detections
         if record.get("attribute_type") in rule_types
+        or record.get("modality") == "object"
+        # OCR text uses keyword rules for zero-shot types, not the model.
+        or (
+            record.get("modality") == "ocr"
+            and record.get("attribute_type") in zero_shot_types
+        )
     ]
 
     model_types = {
@@ -62,17 +69,9 @@ def run_hybrid(
     try:
         with _MODEL_LOCK:
             for index, post in enumerate(posts, start=1):
-                texts = [(post.get("caption_text") or "", "caption")]
-                if post.get("ocr_text"):
-                    texts.append((post["ocr_text"], "ocr"))
                 seen: set[tuple[str, str]] = set()
-                for text, modality in texts:
-                    findings = model_classifier.classify(
-                        text,
-                        location_tag=post.get("location_tag"),
-                        thresholds=MODEL_SCAN_THRESHOLDS,
-                        use_cache=False,
-                    )
+
+                def add_records(findings: list[dict[str, Any]], modality: str) -> None:
                     for finding in findings:
                         kind = finding.get("type")
                         if kind not in model_types:
@@ -94,6 +93,20 @@ def run_hybrid(
                                 audience=post.get("audience"),
                             )
                         )
+
+                # Zero-shot model types run on the caption only.
+                caption_findings = model_classifier.classify(
+                    post.get("caption_text") or "",
+                    location_tag=post.get("location_tag"),
+                    thresholds=MODEL_SCAN_THRESHOLDS,
+                    use_cache=False,
+                )
+                add_records(caption_findings, "caption")
+
+                # OCR text uses NER for person and gpe_loc only.
+                ocr_text = post.get("ocr_text") or ""
+                if ocr_text:
+                    add_records(model_classifier.classify_ner(ocr_text), "ocr")
                 report(index)
     except Exception:
         # Never mix a partial model run with the rules.
@@ -101,4 +114,27 @@ def run_hybrid(
         report(total)
         return all_records, "rules"
 
-    return combined + model_records, "hybrid"
+    # Remove duplicates after rules, models and object results are combined.
+    # Text findings: same post, type and text (ignoring case). Two different
+    # names or places in one post are both kept. Photo clues: skip one only
+    # when that post already has that type.
+    deduped: list[dict[str, Any]] = []
+    seen_records: set[tuple[Any, Any, str]] = set()
+    post_types_seen: set[tuple[Any, Any]] = set()
+    for record in combined + model_records:
+        post_id = record.get("source_post_id")
+        kind = record.get("attribute_type")
+        if record.get("modality") == "object":
+            if (post_id, kind) in post_types_seen:
+                continue
+            post_types_seen.add((post_id, kind))
+            deduped.append(record)
+            continue
+        text = str(record.get("evidence_text", "")).strip().casefold()
+        key = (post_id, kind, text)
+        if key in seen_records:
+            continue
+        seen_records.add(key)
+        post_types_seen.add((post_id, kind))
+        deduped.append(record)
+    return deduped, "hybrid"

@@ -342,4 +342,26 @@ def extract_attributes(
                 seen.add(key)
                 instances.append(record)
 
+        # Image clues use modality="object". They are deduped by type per
+        # post here; hybrid.run_hybrid removes duplicates after the rules,
+        # models and object results are combined.
+        clue_type_seen: set[str] = set()
+        for clue in post.get("object_clues") or []:
+            kind = clue.get("attribute_type")
+            if not kind or kind in clue_type_seen:
+                continue
+            clue_type_seen.add(kind)
+            instances.append(
+                _make_record(
+                    kind,
+                    clue.get("label") or kind,
+                    post_id,
+                    timestamp,
+                    source,
+                    modality="object",
+                    confidence=float(clue.get("score", 1.0)),
+                    audience=audience,
+                )
+            )
+
     return instances

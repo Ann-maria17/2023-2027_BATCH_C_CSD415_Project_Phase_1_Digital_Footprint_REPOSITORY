@@ -173,8 +173,11 @@ def test_ocr_text_uses_ocr_modality_and_duplicate_is_not_counted_twice() -> None
     assert any(r["attribute_type"] == "phone" for r in ocr_records)
 
 
-def test_hybrid_sends_ocr_text_to_models_with_ocr_modality(monkeypatch) -> None:
+def test_hybrid_sends_only_caption_to_zero_shot_and_uses_ner_for_ocr(
+    monkeypatch,
+) -> None:
     calls = []
+    ner_calls = []
 
     def fake_extract(posts):
         return []
@@ -182,17 +185,71 @@ def test_hybrid_sends_ocr_text_to_models_with_ocr_modality(monkeypatch) -> None:
     def fake_classify(text, **kwargs):
         calls.append(text)
         if text == "OCR text":
-            return [{"type": "person", "text": "Alice", "confidence": 0.99}]
+            raise AssertionError("OCR text must not go to the zero-shot model")
+        return [{"type": "person", "text": "Alice", "confidence": 0.99}]
+
+    def fake_classify_ner(text):
+        ner_calls.append(text)
         return [{"type": "person", "text": "Alice", "confidence": 0.99}]
 
     monkeypatch.setattr(hybrid.extraction, "extract_attributes", fake_extract)
     monkeypatch.setattr(model_classifier, "classify", fake_classify)
+    monkeypatch.setattr(model_classifier, "classify_ner", fake_classify_ner)
 
     post = _post("Caption text", ocr_text="OCR text")
     records, method_used = hybrid.run_hybrid([post])
     assert method_used == "hybrid"
-    assert calls == ["Caption text", "OCR text"]
+    assert calls == ["Caption text"]
+    assert ner_calls == ["OCR text"]
     person = [r for r in records if r["attribute_type"] == "person"]
     assert len(person) == 1
     assert person[0]["modality"] == "caption"
     assert person[0]["source_post_id"] == "p1"
+
+    # A new name from OCR NER is kept with modality="ocr".
+    monkeypatch.setattr(
+        model_classifier,
+        "classify_ner",
+        lambda text: [{"type": "person", "text": "Ravi", "confidence": 0.97}],
+    )
+    records, _ = hybrid.run_hybrid([_post("Nice day", ocr_text="OCR text")])
+    ocr_people = [
+        r for r in records if r["attribute_type"] == "person" and r["modality"] == "ocr"
+    ]
+    assert [r["evidence_text"] for r in ocr_people] == ["Ravi"]
+
+
+def test_garbled_ocr_does_not_get_zero_shot_or_religious_finding(monkeypatch) -> None:
+    garbled = "hcurhc b1b1e x9z"
+
+    def fake_classify(text, **kwargs):
+        if text == garbled:
+            raise AssertionError("OCR text must not go to the zero-shot model")
+        return []
+
+    monkeypatch.setattr(model_classifier, "classify", fake_classify)
+    monkeypatch.setattr(model_classifier, "classify_ner", lambda text: [])
+
+    records, method_used = hybrid.run_hybrid(
+        [_post("Nice day", ocr_text=garbled)]
+    )
+    assert method_used == "hybrid"
+    assert all(r["attribute_type"] != "religious" for r in records)
+
+
+def test_ocr_keyword_rules_still_find_zero_shot_types(monkeypatch) -> None:
+    def fake_classify(text, **kwargs):
+        if "church" in text:
+            raise AssertionError("OCR text must not go to the zero-shot model")
+        return []
+
+    monkeypatch.setattr(model_classifier, "classify", fake_classify)
+    monkeypatch.setattr(model_classifier, "classify_ner", lambda text: [])
+
+    post = _post("Nice day", ocr_text="we went to church")
+    records, method_used = hybrid.run_hybrid([post])
+    assert method_used == "hybrid"
+    religious = [r for r in records if r["attribute_type"] == "religious"]
+    assert len(religious) == 1
+    assert religious[0]["evidence_text"].lower() == "church"
+    assert religious[0]["modality"] == "ocr"

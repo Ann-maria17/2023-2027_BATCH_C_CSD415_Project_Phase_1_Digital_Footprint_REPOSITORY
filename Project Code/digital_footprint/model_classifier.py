@@ -191,6 +191,49 @@ def _get_raw(caption: str, use_cache: bool = True) -> dict[str, Any]:
     return entry
 
 
+def _ner_findings(text: str, raw_entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    findings: list[dict[str, Any]] = []
+    for entity in raw_entities:
+        kind = NER_LABELS.get(entity.get("entity_group") or "")
+        if kind is None:
+            continue
+        word = entity.get("word") or ""
+        if float(entity.get("score") or 0.0) < NER_MIN_SCORE:
+            continue
+        if not re.search(r"[A-Za-z]", word):
+            continue
+        if kind == "gpe_loc" and (
+            STREET_END.search(word.strip())
+            or any(word.lower() in a.lower() for a in find_addresses(text))
+        ):
+            continue
+        findings.append(
+            {
+                "type": kind,
+                "text": word,
+                "confidence": float(entity.get("score") or 0.0),
+            }
+        )
+    return findings
+
+
+def classify_ner(text: str) -> list[dict[str, Any]]:
+    """Run only the NER model (person and gpe_loc), not zero-shot."""
+    text = text or ""
+    if not text.strip():
+        return []
+    raw_entities: list[dict[str, Any]] = []
+    for entity in _get_ner()(text) or []:
+        raw_entities.append(
+            {
+                "entity_group": entity.get("entity_group") or entity.get("entity"),
+                "word": entity.get("word") or "",
+                "score": float(entity.get("score") or 0.0),
+            }
+        )
+    return _ner_findings(text, raw_entities)
+
+
 def classify(
     caption: str,
     *,
@@ -226,23 +269,7 @@ def classify(
                 {"type": kind, "text": evidence, "confidence": float(score)}
             )
 
-    for entity in raw["ner"]:
-        kind = NER_LABELS.get(entity.get("entity_group") or "")
-        if kind is None:
-            continue
-        word = entity.get("word") or ""
-        if float(entity.get("score") or 0.0) < NER_MIN_SCORE:
-            continue
-        if not re.search(r"[A-Za-z]", word):
-            continue
-        if kind == "gpe_loc" and (
-            STREET_END.search(word.strip())
-            or any(word.lower() in a.lower() for a in find_addresses(text))
-        ):
-            continue
-        findings.append(
-            {"type": kind, "text": word, "confidence": float(entity.get("score") or 0.0)}
-        )
+    findings.extend(_ner_findings(text, raw["ner"]))
 
     for match in EMAIL_PATTERN.finditer(text):
         findings.append({"type": "email", "text": match.group(), "confidence": 1.0})

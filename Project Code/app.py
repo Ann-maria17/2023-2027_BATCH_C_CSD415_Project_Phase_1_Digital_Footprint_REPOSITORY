@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from digital_footprint import hybrid, ocr
+from digital_footprint import hybrid, image_clues, ocr
 from digital_footprint.display import build_post_cards
 
 ROOT = Path(__file__).resolve().parent
@@ -112,6 +112,8 @@ def _read_posts(export_zip: UploadFile, tmp_path: Path):
             return path
 
         ocr.attach_ocr_text(posts, path_for_ref)
+        # Run CLIP on the same images, before the temporary folder is deleted.
+        image_clues.attach_image_clues(posts, path_for_ref)
     return posts
 
 

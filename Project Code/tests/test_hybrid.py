@@ -220,3 +220,51 @@ def test_scan_returns_json_errors() -> None:
     assert response.json() == {
         "error": "Upload a .zip of your Instagram data export."
     }
+
+
+def test_hybrid_keeps_two_different_names_and_places_and_counts_type_once(
+    monkeypatch,
+) -> None:
+    from digital_footprint.scoring import compute_pds
+
+    def fake_extract(posts):
+        return []
+
+    findings = [
+        {"type": "person", "text": "Alice", "confidence": 0.97},
+        {"type": "person", "text": "Bob", "confidence": 0.96},
+        {"type": "person", "text": "alice", "confidence": 0.95},
+        {"type": "gpe_loc", "text": "Paris", "confidence": 0.95},
+        {"type": "gpe_loc", "text": "Berlin", "confidence": 0.94},
+        {"type": "gpe_loc", "text": "PARIS", "confidence": 0.93},
+    ]
+
+    monkeypatch.setattr(hybrid.extraction, "extract_attributes", fake_extract)
+    monkeypatch.setattr(model_classifier, "classify", lambda *a, **k: findings)
+
+    records, method_used = hybrid.run_hybrid([_post()])
+    assert method_used == "hybrid"
+    people = [
+        r["evidence_text"] for r in records if r["attribute_type"] == "person"
+    ]
+    places = [
+        r["evidence_text"] for r in records if r["attribute_type"] == "gpe_loc"
+    ]
+    assert people == ["Alice", "Bob"]
+    assert places == ["Paris", "Berlin"]
+
+    _, breakdown = compute_pds(records, is_public=True)
+    assert [row["attribute"] for row in breakdown] == ["gpe_loc", "person"]
+    assert all(row["post_count"] == 1 for row in breakdown)
+
+    single_post = {"post_id": "p1", "caption_text": "", "timestamp": "2024-03-12T12:00:00",
+                   "source": "posts", "audience": "public", "location_tag": None}
+    one_each = [
+        {"type": "person", "text": "Alice", "confidence": 0.97},
+        {"type": "gpe_loc", "text": "Paris", "confidence": 0.95},
+    ]
+    monkeypatch.setattr(model_classifier, "classify", lambda *a, **k: one_each)
+    single_records, _ = hybrid.run_hybrid([single_post])
+    pds_many, _ = compute_pds(records, is_public=True)
+    pds_one, _ = compute_pds(single_records, is_public=True)
+    assert pds_many == pytest.approx(pds_one)

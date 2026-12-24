@@ -160,7 +160,32 @@ DIFFICULTY_BY_MODALITY = {
     "caption": DIFFICULTY_CAPTION_TEXT,
     # TODO: placeholder value for OCR; confirm the real value with the guide.
     "ocr": 2.0,
-}  # other modalities added in a later step
+    # TODO: placeholder value for object clues; confirm the real value.
+    "object": 2.0,
+}
+# Image clue labels, copied from scripts/try_image_clues.py.
+IMAGE_CLUE_MODEL = "openai/clip-vit-base-patch32"
+IMAGE_CLUE_LABELS = [
+    "a photo of an ID card",
+    "a photo of a person in a school or work uniform",
+    "a photo of a house name board or house number",
+    "a photo of a vehicle number plate",
+    "a photo of a recognisable landmark",
+    "an ordinary everyday photo",
+]
+# Only accept the top label when its score is at least this value.
+IMAGE_CLUE_ACCEPT_SCORE = 0.8
+# Labels that add a scored attribute type (modality="object").
+IMAGE_CLUE_ATTRIBUTE_BY_LABEL = {
+    "a photo of a person in a school or work uniform": "workplace",
+    "a photo of a house name board or house number": "address",
+    "a photo of a recognisable landmark": "gpe_loc",
+}
+# Labels that only add a warning on the post card. They do not score.
+IMAGE_CLUE_WARNING_BY_LABEL = {
+    "a photo of an ID card": "ID card",
+    "a photo of a vehicle number plate": "Number plate",
+}
 # ASSUMPTION: a close-friends story uses 2. The checked export (sample_export
 # and fake fixtures) does not mark close-friends stories, so ingestion never
 # sets audience to "close_friends" yet. Do not detect it by guessing.

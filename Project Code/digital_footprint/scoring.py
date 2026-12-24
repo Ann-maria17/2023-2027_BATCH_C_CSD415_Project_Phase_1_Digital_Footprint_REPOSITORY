@@ -308,12 +308,15 @@ def compute_post_breakdown(
     source_total. Preview and date stay None when the caption or timestamp
     is missing. Existing fields and CSV columns are unchanged.
     """
-    if not instances:
-        return []
-
     post_lookup: dict[str, dict[str, Any]] = {}
     if posts:
         post_lookup = {post["post_id"]: post for post in posts}
+
+    warning_posts = [
+        post for post in (posts or []) if post.get("image_warnings")
+    ]
+    if not instances and not warning_posts:
+        return []
 
     post_meta: dict[str, dict[str, Any]] = {}
     for instance in instances:
@@ -356,6 +359,7 @@ def compute_post_breakdown(
             caption_preview = preview_caption(caption_text)
             if record.get("timestamp") is not None:
                 timestamp = record.get("timestamp")
+        warnings = list((record or {}).get("image_warnings") or [])
         rows.append(
             {
                 "post_id": post_id,
@@ -368,6 +372,30 @@ def compute_post_breakdown(
                 "display_date": friendly_date(timestamp),
                 "caption_text": caption_text,
                 "location_tag": location_tag,
+                "image_warnings": warnings,
+            }
+        )
+
+    # Warning-only posts get a card with score 0.
+    for post in warning_posts:
+        post_id = post.get("post_id")
+        if not post_id or post_id in attributed:
+            continue
+        warnings = list(post.get("image_warnings") or [])
+        timestamp = post.get("timestamp")
+        rows.append(
+            {
+                "post_id": post_id,
+                "source": post.get("source", "unknown"),
+                "timestamp": timestamp,
+                "attributes": [],
+                "evidence": [],
+                "attributed_contribution": 0.0,
+                "caption_preview": preview_caption(post.get("caption_text")),
+                "display_date": friendly_date(timestamp),
+                "caption_text": post.get("caption_text"),
+                "location_tag": post.get("location_tag"),
+                "image_warnings": warnings,
             }
         )
 

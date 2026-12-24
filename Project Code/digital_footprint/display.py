@@ -74,6 +74,18 @@ HEADLINE_PHRASES = {
 
 SNIPPET_WIDTH = 200
 
+# Phrases shown on the post card when a clue came from the photo.
+PHOTO_CLUE_PHRASES = {
+    "workplace": "School or work uniform in photo",
+    "address": "House name board or number in photo",
+    "gpe_loc": "Recognisable landmark in photo",
+}
+
+IMAGE_WARNING_PHRASES = {
+    "ID card": "ID card in photo",
+    "Number plate": "Number plate in photo",
+}
+
 _MONTHS = (
     "Jan",
     "Feb",
@@ -511,14 +523,19 @@ def finding_chips(
             if isinstance(item, dict):
                 raw = item.get("evidence_text", "")
                 kind = item.get("attribute_type") or item.get("attribute")
+                modality = item.get("modality")
             else:
                 raw = item
                 kind = None
+                modality = None
             text = "" if raw is None else str(raw)
             if not kind:
                 kind = _infer_finding_kind(text, unused, tag)
             if kind in unused:
                 unused.remove(kind)
+            if modality == "object" and kind in PHOTO_CLUE_PHRASES:
+                chips.append(html.escape(PHOTO_CLUE_PHRASES[kind]))
+                continue
             masked = (
                 mask_evidence(kind, text)
                 if kind in {"email", "phone"}
@@ -567,6 +584,21 @@ def build_post_cards(post_rows: list[dict[str, Any]] | None) -> list[dict[str, A
             else:
                 evidence_texts.append(item)
         urgency = post_urgency(attributes)
+        warning_phrases = [
+            IMAGE_WARNING_PHRASES.get(str(item), str(item))
+            for item in (row.get("image_warnings") or [])
+        ]
+        if warning_phrases and URGENCY_RANK[urgency] > URGENCY_RANK["review"]:
+            urgency = "review"
+        findings = finding_chips(
+            row.get("evidence"),
+            attributes,
+            row.get("location_tag"),
+        )
+        for phrase in warning_phrases:
+            escaped = html.escape(phrase)
+            if escaped not in findings:
+                findings.append(escaped)
         cards.append(
             {
                 "urgency": urgency,
@@ -585,11 +617,8 @@ def build_post_cards(post_rows: list[dict[str, Any]] | None) -> list[dict[str, A
                 ),
                 "caption_full": caption_full_text(row.get("caption_text")),
                 "file_name": row.get("post_id") or "",
-                "findings": finding_chips(
-                    row.get("evidence"),
-                    attributes,
-                    row.get("location_tag"),
-                ),
+                "findings": findings,
+                "warnings": warning_phrases,
                 "also_found": also_found_line(attributes),
                 "attributed_contribution": float(
                     row.get("attributed_contribution") or 0.0
