@@ -22,7 +22,29 @@ MODEL_SCAN_THRESHOLDS = {
     "workplace": 0.9,
 }
 
+# Relationship flags: a high score is enough; a lower score also needs a
+# relationship keyword in the same caption. Shared with
+# scripts/eval_classifier.py --classifier hybrid so both give one answer.
+RELATIONSHIP_HIGH_SCORE = 0.65
+RELATIONSHIP_KEYWORD_SCORE = 0.5
+
 ProgressCallback = Callable[[int, int], None]
+
+
+def keep_relationship_flag(score: float, caption: str) -> bool:
+    """Return True if one zero-shot relationship flag stays on a caption."""
+    try:
+        value = float(score)
+    except (TypeError, ValueError):
+        return False
+    if value >= RELATIONSHIP_HIGH_SCORE:
+        return True
+    if value < RELATIONSHIP_KEYWORD_SCORE:
+        return False
+    matches = extraction._match_keywords(
+        caption or "", "relationship", config.KEYWORD_LISTS["relationship"]
+    )
+    return bool(matches)
 
 
 def run_hybrid(
@@ -95,12 +117,21 @@ def run_hybrid(
                         )
 
                 # Zero-shot model types run on the caption only.
+                caption = post.get("caption_text") or ""
                 caption_findings = model_classifier.classify(
-                    post.get("caption_text") or "",
+                    caption,
                     location_tag=post.get("location_tag"),
                     thresholds=MODEL_SCAN_THRESHOLDS,
                     use_cache=False,
                 )
+                caption_findings = [
+                    finding
+                    for finding in caption_findings
+                    if finding.get("type") != "relationship"
+                    or keep_relationship_flag(
+                        finding.get("confidence", 0.0), caption
+                    )
+                ]
                 add_records(caption_findings, "caption")
 
                 # OCR text uses NER for person and gpe_loc only.

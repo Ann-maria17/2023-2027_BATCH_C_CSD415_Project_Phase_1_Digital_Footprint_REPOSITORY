@@ -191,9 +191,36 @@ def _get_raw(caption: str, use_cache: bool = True) -> dict[str, Any]:
     return entry
 
 
+def _merge_word_pieces(raw_entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Join WordPiece pieces like "P" + "##riya" into one full word.
+
+    Pieces with the same entity group join the word before them. The score is
+    the mean of the piece scores. A piece with no word before it is dropped.
+    """
+    merged: list[dict[str, Any]] = []
+    counts: list[int] = []
+    for entity in raw_entities:
+        group = entity.get("entity_group") or entity.get("entity")
+        word = str(entity.get("word") or "")
+        score = float(entity.get("score") or 0.0)
+        if word.startswith("##"):
+            if merged and merged[-1].get("entity_group") == group:
+                previous = merged[-1]
+                previous["word"] = str(previous.get("word") or "") + word[2:]
+                count = counts[-1] + 1
+                previous["score"] = (
+                    float(previous.get("score") or 0.0) * (count - 1) + score
+                ) / count
+                counts[-1] = count
+            continue
+        merged.append({"entity_group": group, "word": word, "score": score})
+        counts.append(1)
+    return merged
+
+
 def _ner_findings(text: str, raw_entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
-    for entity in raw_entities:
+    for entity in _merge_word_pieces(raw_entities):
         kind = NER_LABELS.get(entity.get("entity_group") or "")
         if kind is None:
             continue

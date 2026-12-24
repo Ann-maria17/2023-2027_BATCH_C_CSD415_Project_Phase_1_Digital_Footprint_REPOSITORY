@@ -100,6 +100,38 @@ def test_evidence_text_is_caption_trimmed_to_80_chars(mocked) -> None:
     assert len(relationship[0]["text"]) == 80
 
 
+def test_ner_merges_word_pieces_into_full_word(mocked) -> None:
+    setup, _ = mocked
+    setup(
+        entities=[
+            {"entity_group": "PER", "word": "P", "score": 0.99},
+            {"entity_group": "PER", "word": "##riya", "score": 0.95},
+            {"entity_group": "PER", "word": "R", "score": 0.99},
+            {"entity_group": "PER", "word": "##oh", "score": 0.94},
+            {"entity_group": "PER", "word": "##an", "score": 0.64},
+            {"entity_group": "PER", "word": "Is", "score": 0.99},
+            {"entity_group": "LOC", "word": "##ha", "score": 0.99},
+        ]
+    )
+    findings = model_classifier.classify("Priya met Rohan and Ishaan")
+    people = [f for f in findings if f["type"] == "person"]
+    assert [f["text"] for f in people] == ["Priya", "Rohan", "Is"]
+    assert not any("##" in f["text"] for f in findings)
+    # Scores are merged: Priya = (0.99 + 0.95) / 2; Rohan = (0.99 + 0.94 + 0.64) / 3.
+    assert people[0]["confidence"] == pytest.approx(0.97)
+    assert people[1]["confidence"] == pytest.approx((0.99 + 0.94 + 0.64) / 3)
+
+    # The OCR path (classify_ner) uses the same merge.
+    setup(
+        entities=[
+            {"entity_group": "PER", "word": "P", "score": 0.99},
+            {"entity_group": "PER", "word": "##riya", "score": 0.95},
+        ]
+    )
+    ocr = model_classifier.classify_ner("Priya works here")
+    assert [(f["type"], f["text"]) for f in ocr] == [("person", "Priya")]
+
+
 def test_ner_ignores_org_and_misc_and_drops_letterless_entities(mocked) -> None:
     setup, _ = mocked
     setup(
@@ -479,3 +511,89 @@ def test_hybrid_cli_prints_mistakes(monkeypatch, capsys, tmp_path) -> None:
     # Relationship comes from models and matches the expected text, so it is a true positive.
     assert "\trelationship\t" not in out
     assert "Mistakes" in out
+
+
+@pytest.mark.parametrize(
+    ("caption", "score", "kept"),
+    [
+        ("blue mug", 0.6315, False),
+        ("blue mug", 0.65, True),
+        ("I am married", 0.5, True),
+        ("I am married", 0.6499, True),
+        ("updating my feed", 0.55, False),
+        ("I am married", 0.4999, False),
+        ("I am married", 0.9, True),
+    ],
+)
+def test_eval_hybrid_uses_same_relationship_rule_as_web_app(
+    monkeypatch, caption, score, kept
+) -> None:
+    from digital_footprint import hybrid as hybrid_module
+
+    eval_module = _load_eval_module()
+    monkeypatch.setattr(extraction, "extract_attributes", lambda posts: [])
+    monkeypatch.setattr(
+        model_classifier,
+        "classify",
+        lambda *a, **k: [
+            {"type": "relationship", "text": caption, "confidence": score}
+        ],
+    )
+    post = {
+        "post_id": "c1",
+        "caption_text": caption,
+        "timestamp": "2024-03-12T12:00:00",
+        "source": "posts",
+        "audience": "public",
+        "location_tag": None,
+    }
+    app_records, _ = hybrid_module.run_hybrid([post])
+    app_kept = any(r["attribute_type"] == "relationship" for r in app_records)
+
+    case = {"id": "c1", "caption": caption, "expected": [], "note": ""}
+    eval_records = eval_module.detect_hybrid(
+        case,
+        lambda _case: [],
+        lambda _case: [
+            {"attribute_type": "relationship", "evidence_text": caption, "confidence": score}
+        ],
+        METHOD_BY_TYPE,
+    )
+    eval_kept = any(r["attribute_type"] == "relationship" for r in eval_records)
+    assert app_kept is kept
+    assert eval_kept is kept
+    assert hybrid_module.keep_relationship_flag(score, caption) is kept
+
+
+def test_hybrid_cli_uses_hybrid_scan_thresholds(monkeypatch, capsys, tmp_path) -> None:
+    eval_module = _load_eval_module()
+    data = tmp_path / "cases.jsonl"
+    row = {"id": "c1", "caption": "blue mug", "expected": [], "note": ""}
+    data.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    seen: dict[str, float] = {}
+
+    def fake_classify(caption, **kwargs):
+        seen.update(kwargs.get("thresholds") or {})
+        return []
+
+    monkeypatch.setattr(extraction, "extract_attributes", lambda posts: [])
+    monkeypatch.setattr(model_classifier, "classify", fake_classify)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "eval_classifier.py",
+            "--classifier",
+            "hybrid",
+            "--data",
+            str(data),
+            "--threshold",
+            "religious=0.95",
+            "--threshold",
+            "political=0.9",
+        ],
+    )
+    assert eval_module.main() == 0
+    assert seen["relationship"] == 0.5
+    assert seen["religious"] == 0.95
+    assert seen["political"] == 0.9

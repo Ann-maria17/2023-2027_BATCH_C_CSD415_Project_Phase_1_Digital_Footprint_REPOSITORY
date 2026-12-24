@@ -269,3 +269,37 @@ def test_hybrid_keeps_two_different_names_and_places_and_counts_type_once(
     pds_many, _ = compute_pds(records, is_public=True)
     pds_one, _ = compute_pds(single_records, is_public=True)
     assert pds_many == pytest.approx(pds_one)
+
+
+@pytest.mark.parametrize(
+    ("caption", "score", "kept"),
+    [
+        ("blue mug", 0.65, True),
+        ("blue mug", 0.6499, False),
+        ("blue mug", 0.6315, False),
+        ("I am married", 0.5, True),
+        ("We got engaged last week", 0.55, True),
+        ("my boyfriend and I", 0.649, True),
+        ("I am married", 0.4999, False),
+        ("updating my feed", 0.55, False),
+        ("I am married", 0.2, False),
+    ],
+)
+def test_relationship_flag_needs_high_score_or_keyword(
+    monkeypatch, caption, score, kept
+) -> None:
+    monkeypatch.setattr(hybrid.extraction, "extract_attributes", lambda posts: [])
+    monkeypatch.setattr(
+        model_classifier,
+        "classify",
+        lambda *a, **k: [
+            {"type": "relationship", "text": caption, "confidence": score}
+        ],
+    )
+    records, method_used = hybrid.run_hybrid([_post(caption=caption)])
+    assert method_used == "hybrid"
+    found = [r for r in records if r["attribute_type"] == "relationship"]
+    assert bool(found) is kept
+    if kept:
+        assert found[0]["modality"] == "caption"
+        assert found[0]["confidence"] == pytest.approx(score)

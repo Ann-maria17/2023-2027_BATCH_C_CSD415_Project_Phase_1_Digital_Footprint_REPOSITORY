@@ -387,11 +387,18 @@ def detect_hybrid(
             if method_by_type.get(pred.get("attribute_type")) == "rules"
         )
     if "models" in methods:
-        detections.extend(
-            pred
-            for pred in models_detect(case)
-            if method_by_type.get(pred.get("attribute_type")) == "models"
-        )
+        from digital_footprint.hybrid import keep_relationship_flag
+
+        caption = str(case.get("caption") or "")
+        for pred in models_detect(case):
+            kind = pred.get("attribute_type")
+            if method_by_type.get(kind) != "models":
+                continue
+            if kind == "relationship" and not keep_relationship_flag(
+                pred.get("confidence", 1.0), caption
+            ):
+                continue
+            detections.append(pred)
     return detections
 
 
@@ -528,8 +535,10 @@ def main() -> int:
             def detect(case: dict) -> list[dict]:
                 return extract_attributes([as_post(case)])
         elif args.classifier == "hybrid":
+            from digital_footprint import hybrid as hybrid_module
+
             base = build_model_thresholds(
-                MODEL_THRESHOLDS,
+                hybrid_module.MODEL_SCAN_THRESHOLDS,
                 HYPOTHESES,
                 args.nli_threshold,
                 overrides,
