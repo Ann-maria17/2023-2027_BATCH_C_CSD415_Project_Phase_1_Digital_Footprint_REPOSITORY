@@ -148,6 +148,9 @@ ALL_SOURCES = ("posts", "profile_photos", "stories", "comments", "profile_info")
 # Paper scale: 1 = only the owner, 2 = friends, 3 = friends of friends, 4 = public.
 ACCESSIBILITY_PUBLIC = 4
 ACCESSIBILITY_PRIVATE = 2
+# ASSUMPTION: posts, profile_photos and stories use 4 when the account is
+# public and 2 when it is private. Comments always use 4.
+SOURCE_ACCESSIBILITY_ALWAYS: dict[str, int] = {"comments": 4}
 # Optional per-source override. Empty by default, so every source uses the
 # account-level public/private value. Example: {"stories": 2}
 SOURCE_ACCESSIBILITY_OVERRIDES: dict[str, int] = {}
@@ -158,7 +161,10 @@ DIFFICULTY_BY_MODALITY = {
     # TODO: placeholder value for OCR; confirm the real value with the guide.
     "ocr": 2.0,
 }  # other modalities added in a later step
-AUDIENCE_ACCESSIBILITY: dict[str, int] = {}  # e.g. {"close_friends": 2}; empty for now
+# ASSUMPTION: a close-friends story uses 2. The checked export (sample_export
+# and fake fixtures) does not mark close-friends stories, so ingestion never
+# sets audience to "close_friends" yet. Do not detect it by guessing.
+AUDIENCE_ACCESSIBILITY: dict[str, int] = {"close_friends": 2}
 
 # Generalized bell MFs: f(x) = 1 / (1 + |(x - c)/a| ** (2*b)), params (a, b, c).
 # Table 3 prints c = 11.4 for Visibility "Medium", which is outside the [0,8] domain.

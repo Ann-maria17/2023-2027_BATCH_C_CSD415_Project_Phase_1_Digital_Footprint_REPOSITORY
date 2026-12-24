@@ -16,6 +16,7 @@ from digital_footprint.config import (
     MAX_VISIBILITY,
     RISK_BANDS,
     SENSITIVITY_WEIGHTS,
+    SOURCE_ACCESSIBILITY_ALWAYS,
     SOURCE_ACCESSIBILITY_OVERRIDES,
 )
 from digital_footprint.display import friendly_date, preview_caption, source_ordinals
@@ -43,6 +44,8 @@ def score_sensitivity(attribute_type: str) -> float:
 
 def source_accessibility(source: str, is_public: bool) -> int:
     """Return the 1–4 accessibility value for one export source."""
+    if source in SOURCE_ACCESSIBILITY_ALWAYS:
+        return SOURCE_ACCESSIBILITY_ALWAYS[source]
     if source in SOURCE_ACCESSIBILITY_OVERRIDES:
         return SOURCE_ACCESSIBILITY_OVERRIDES[source]
     return ACCESSIBILITY_PUBLIC if is_public else ACCESSIBILITY_PRIVATE

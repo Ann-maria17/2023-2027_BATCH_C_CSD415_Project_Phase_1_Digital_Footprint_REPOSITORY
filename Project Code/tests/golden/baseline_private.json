@@ -2,9 +2,9 @@
   "band": "moderate",
   "breakdown": [
     {
-      "accessibility": 2.0,
+      "accessibility": 4.0,
       "attribute": "email",
-      "contribution": 0.483394,
+      "contribution": 0.48312,
       "difficulty": 1.0,
       "post_count": 1,
       "reliability": 0.462117,
@@ -13,7 +13,7 @@
       "sources": [
         "comments"
       ],
-      "visibility": 2.641495
+      "visibility": 2.640001
     },
     {
       "accessibility": 2.0,
@@ -31,9 +31,9 @@
       "visibility": 4.109989
     },
     {
-      "accessibility": 2.0,
+      "accessibility": 2.666667,
       "attribute": "person",
-      "contribution": 1.233737,
+      "contribution": 1.705223,
       "difficulty": 1.0,
       "post_count": 3,
       "reliability": 0.905148,
@@ -44,12 +44,12 @@
         "posts",
         "stories"
       ],
-      "visibility": 4.112456
+      "visibility": 5.684078
     },
     {
-      "accessibility": 2.0,
+      "accessibility": 3.0,
       "attribute": "relationship",
-      "contribution": 2.054995,
+      "contribution": 2.054998,
       "difficulty": 1.0,
       "post_count": 2,
       "reliability": 0.761594,
@@ -59,9 +59,9 @@
         "comments",
         "stories"
       ],
-      "visibility": 4.109989
+      "visibility": 4.109996
     }
   ],
-  "normalised": 0.141546,
-  "pds": 0.601791
+  "normalised": 0.153861,
+  "pds": 0.654149
 }
